@@ -61,12 +61,35 @@ if (isset($_GET['api'])) {
         $data['budget']['categories'][] = [
             'id' => $input['id'],
             'name' => trim($input['name']),
-            'parentId' => !empty($input['parentId']) ? $input['parentId'] : null
+            'parentId' => !empty($input['parentId']) ? $input['parentId'] : null,
+            'allocated' => (float)($input['allocated'] ?? 0)
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);
         } else {
             echo json_encode(['success' => false, 'message' => 'Failed to save category.']);
+        }
+        exit;
+    }
+
+    if ($action === 'budget_edit_category' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $id = $input['id'] ?? '';
+        
+        foreach ($data['budget']['categories'] as &$cat) {
+            if ($cat['id'] === $id) {
+                $cat['name'] = trim($input['name']);
+                $cat['parentId'] = !empty($input['parentId']) ? $input['parentId'] : null;
+                $cat['allocated'] = (float)($input['allocated'] ?? 0);
+                break;
+            }
+        }
+        unset($cat); // break reference
+        
+        if (saveData($data)) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to edit category.']);
         }
         exit;
     }
@@ -555,6 +578,11 @@ if (isset($_GET['api'])) {
                     <label class="block text-sm font-medium text-gray-600 mb-1">Category Name</label>
                     <input type="text" id="new-cat-name" required placeholder="e.g. Eating Out" class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Monthly Budget Allocation ($)</label>
+                    <input type="number" id="new-cat-budget" step="0.01" placeholder="0.00" class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+                    <p class="text-xs text-gray-500 mt-1">Directly allocated to this level. Child categories roll up automatically.</p>
+                </div>
                 <div class="mb-6">
                     <label class="block text-sm font-medium text-gray-600 mb-1">Parent Category (Optional)</label>
                     <select id="new-cat-parent" class="w-full p-3 border border-gray-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500">
@@ -564,6 +592,34 @@ if (isset($_GET['api'])) {
                 <div class="flex space-x-3">
                     <button type="button" onclick="closeNewCategoryModal()" class="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Cancel</button>
                     <button type="submit" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">Create</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Edit Category Modal -->
+    <div id="edit-category-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center p-4 z-[60]">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-6">
+            <h3 class="text-xl font-bold mb-4">Edit Category</h3>
+            <form onsubmit="handleUpdateCategory(event)">
+                <input type="hidden" id="edit-cat-id">
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Category Name</label>
+                    <input type="text" id="edit-cat-name" required class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Monthly Budget Allocation ($)</label>
+                    <input type="number" id="edit-cat-budget" step="0.01" placeholder="0.00" class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+                    <p class="text-xs text-gray-500 mt-1">Direct allocation only. Do not manually sum children here.</p>
+                </div>
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Parent Category</label>
+                    <select id="edit-cat-parent" class="w-full p-3 border border-gray-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500">
+                    </select>
+                </div>
+                <div class="flex space-x-3">
+                    <button type="button" onclick="closeEditCategoryModal()" class="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Cancel</button>
+                    <button type="submit" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">Save</button>
                 </div>
             </form>
         </div>
@@ -797,6 +853,14 @@ if (isset($_GET['api'])) {
             return spent;
         }
 
+        function getCategoryAllocatedRecursive(catId) {
+            let cat = budgetData.categories.find(c => c.id === catId);
+            let allocated = parseFloat(cat?.allocated || 0);
+            const children = budgetData.categories.filter(c => c.parentId === catId);
+            children.forEach(child => { allocated += getCategoryAllocatedRecursive(child.id); });
+            return allocated;
+        }
+
         function renderCategoryBreakdown(monthlyTrans) {
             const rootCategories = budgetData.categories.filter(c => !c.parentId);
             rootCategories.sort((a, b) => a.name.localeCompare(b.name));
@@ -804,18 +868,25 @@ if (isset($_GET['api'])) {
             
             rootCategories.forEach(root => {
                 const spent = getCategorySpentRecursive(root.id, monthlyTrans);
-                if (spent > 0) {
+                const allocated = getCategoryAllocatedRecursive(root.id);
+                
+                if (spent > 0 || allocated > 0) {
+                    const pct = allocated > 0 ? Math.min(100, (spent / allocated) * 100) : (spent > 0 ? 100 : 0);
+                    const color = pct >= 100 ? 'bg-red-500' : 'bg-blue-500';
                     html += `
-                    <div class="mb-3">
-                        <div class="flex justify-between font-bold text-gray-800 border-b border-gray-200 pb-1 mb-1">
+                    <div class="mb-4">
+                        <div class="flex justify-between font-bold text-gray-800 pb-1">
                             <span>${root.name}</span>
-                            <span>$${spent.toFixed(2)}</span>
+                            <span>$${spent.toFixed(2)} <span class="text-gray-400 font-medium text-sm">/ $${allocated.toFixed(2)}</span></span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
+                            <div class="${color} h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
                         </div>
                         ${renderChildrenBreakdown(root.id, monthlyTrans, '')}
                     </div>`;
                 }
             });
-            document.getElementById('dash-breakdown').innerHTML = html || '<p class="text-gray-500 text-sm italic">No spending yet this month.</p>';
+            document.getElementById('dash-breakdown').innerHTML = html || '<p class="text-gray-500 text-sm italic">No budget allocations or spending yet this month.</p>';
         }
 
         function renderChildrenBreakdown(parentId, monthlyTrans, prefix) {
@@ -824,11 +895,12 @@ if (isset($_GET['api'])) {
             let html = '';
             children.forEach(child => {
                 const spent = getCategorySpentRecursive(child.id, monthlyTrans);
-                if (spent > 0) {
+                const allocated = getCategoryAllocatedRecursive(child.id);
+                if (spent > 0 || allocated > 0) {
                     html += `
-                    <div class="flex justify-between text-sm text-gray-600 py-1 pl-4 border-b border-gray-100 last:border-0">
+                    <div class="flex justify-between text-sm text-gray-600 py-1 pl-4 border-t border-gray-100 last:border-0">
                         <span class="truncate pr-2"><span class="text-gray-300 mr-1">↳</span>${prefix}${child.name}</span>
-                        <span>$${spent.toFixed(2)}</span>
+                        <span>$${spent.toFixed(2)} <span class="text-gray-400 text-xs">/ $${allocated.toFixed(2)}</span></span>
                     </div>
                     ${renderChildrenBreakdown(child.id, monthlyTrans, prefix + '— ')}
                     `;
@@ -944,7 +1016,15 @@ if (isset($_GET['api'])) {
             } else {
                 let listHtml = '';
                 tree.forEach(c => {
-                    listHtml += `<div class="flex items-center py-2 border-b border-gray-100 last:border-0 text-sm text-gray-800">${c.displayName}</div>`;
+                    const totalAlloc = getCategoryAllocatedRecursive(c.id);
+                    listHtml += `
+                    <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm text-gray-800 hover:bg-gray-50 px-1 rounded transition-colors">
+                        <span class="truncate">${c.displayName}</span>
+                        <div class="flex items-center gap-3 shrink-0 ml-2">
+                            <span class="font-medium text-gray-500">$${totalAlloc.toFixed(2)}</span>
+                            <button onclick="openEditCategoryModal('${c.id}')" class="text-blue-600 hover:text-blue-800 hover:bg-blue-100 font-bold px-3 py-1 bg-blue-50 rounded-lg transition-colors">Edit</button>
+                        </div>
+                    </div>`;
                 });
                 listContainer.innerHTML = listHtml;
             }
@@ -952,6 +1032,7 @@ if (isset($_GET['api'])) {
 
         function openNewCategoryModal() {
             document.getElementById('new-cat-name').value = '';
+            document.getElementById('new-cat-budget').value = '';
             document.getElementById('new-cat-parent').value = '';
             document.getElementById('new-category-modal').classList.remove('hidden');
         }
@@ -961,16 +1042,54 @@ if (isset($_GET['api'])) {
             e.preventDefault();
             const name = document.getElementById('new-cat-name').value;
             const parentId = document.getElementById('new-cat-parent').value;
+            const allocated = document.getElementById('new-cat-budget').value;
             
             const newId = generateUUID();
             const res = await fetch('?api=budget_add_category', {
-                method: 'POST', body: JSON.stringify({ id: newId, name, parentId })
+                method: 'POST', body: JSON.stringify({ id: newId, name, parentId, allocated })
             });
             if ((await res.json()).success) {
                 showToast("Category created!");
                 await loadBudgetData(); // Fetch newly added category back
                 document.getElementById('b-trans-category').value = newId; // Auto-select it in form
                 closeNewCategoryModal();
+            }
+        }
+
+        function openEditCategoryModal(id) {
+            const cat = budgetData.categories.find(c => c.id === id);
+            if (!cat) return;
+            
+            // Populate parent dropdown, excluding the category itself to prevent loops
+            const tree = buildCategoryTree(budgetData.categories.filter(c => c.id !== id));
+            let parentHtml = '<option value="">None (Top Level Category)</option>';
+            tree.forEach(c => { parentHtml += `<option value="${c.id}">${c.displayName}</option>`; });
+            document.getElementById('edit-cat-parent').innerHTML = parentHtml;
+
+            document.getElementById('edit-cat-id').value = cat.id;
+            document.getElementById('edit-cat-name').value = cat.name;
+            document.getElementById('edit-cat-budget').value = cat.allocated || '';
+            document.getElementById('edit-cat-parent').value = cat.parentId || '';
+            
+            document.getElementById('edit-category-modal').classList.remove('hidden');
+        }
+
+        function closeEditCategoryModal() { document.getElementById('edit-category-modal').classList.add('hidden'); }
+
+        async function handleUpdateCategory(e) {
+            e.preventDefault();
+            const id = document.getElementById('edit-cat-id').value;
+            const name = document.getElementById('edit-cat-name').value;
+            const allocated = document.getElementById('edit-cat-budget').value;
+            const parentId = document.getElementById('edit-cat-parent').value;
+            
+            const res = await fetch('?api=budget_edit_category', {
+                method: 'POST', body: JSON.stringify({ id, name, parentId, allocated })
+            });
+            if ((await res.json()).success) {
+                showToast("Category updated!");
+                await loadBudgetData();
+                closeEditCategoryModal();
             }
         }
 
