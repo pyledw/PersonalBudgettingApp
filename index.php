@@ -159,6 +159,31 @@ if (isset($_GET['api'])) {
         exit;
     }
 
+    if ($action === 'budget_del_category' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $id = $input['id'] ?? '';
+
+        // Prevent subcategories from becoming orphaned, move them to top level
+        foreach ($data['budget']['categories'] as &$cat) {
+            if ($cat['parentId'] === $id) {
+                $cat['parentId'] = null; 
+            }
+        }
+        unset($cat);
+
+        // Remove the category
+        $data['budget']['categories'] = array_values(array_filter($data['budget']['categories'], function($c) use ($id) {
+            return $c['id'] !== $id;
+        }));
+
+        if (saveData($data)) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to delete category.']);
+        }
+        exit;
+    }
+
     if ($action === 'budget_add_transaction' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $input = json_decode(file_get_contents('php://input'), true);
         $data['budget']['transactions'][] = [
@@ -691,7 +716,8 @@ if (isset($_GET['api'])) {
                     <select id="edit-cat-parent" class="w-full p-3 border border-gray-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500">
                     </select>
                 </div>
-                <div class="flex space-x-3">
+                <div class="flex space-x-2">
+                    <button type="button" onclick="handleDeleteCategory()" class="flex-1 bg-red-100 text-red-700 py-2 rounded-lg font-medium hover:bg-red-200 transition-colors">Delete</button>
                     <button type="button" onclick="closeEditCategoryModal()" class="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Cancel</button>
                     <button type="submit" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">Save</button>
                 </div>
@@ -1175,6 +1201,26 @@ if (isset($_GET['api'])) {
                 showToast("Category updated!");
                 await loadBudgetData();
                 closeEditCategoryModal();
+            }
+        }
+
+        async function handleDeleteCategory() {
+            const id = document.getElementById('edit-cat-id').value;
+            if(!id) return;
+            
+            if(!confirm("Are you sure you want to delete this category? Any sub-categories will be moved to the top level, and its transactions will be marked as 'Unknown'.")) {
+                return;
+            }
+
+            const res = await fetch('?api=budget_del_category', {
+                method: 'POST', body: JSON.stringify({ id })
+            });
+            if ((await res.json()).success) {
+                showToast("Category deleted!");
+                await loadBudgetData();
+                closeEditCategoryModal();
+            } else {
+                showToast("Failed to delete category.", true);
             }
         }
 
