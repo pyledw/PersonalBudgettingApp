@@ -127,7 +127,8 @@ if (isset($_GET['api'])) {
             'id' => $input['id'],
             'name' => trim($input['name']),
             'parentId' => !empty($input['parentId']) ? $input['parentId'] : null,
-            'allocated' => (float)($input['allocated'] ?? 0)
+            'allocated' => (float)($input['allocated'] ?? 0),
+            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);
@@ -146,6 +147,7 @@ if (isset($_GET['api'])) {
                 $cat['name'] = trim($input['name']);
                 $cat['parentId'] = !empty($input['parentId']) ? $input['parentId'] : null;
                 $cat['allocated'] = (float)($input['allocated'] ?? 0);
+                $cat['tracked'] = isset($input['tracked']) ? (bool)$input['tracked'] : true;
                 break;
             }
         }
@@ -197,6 +199,27 @@ if (isset($_GET['api'])) {
             echo json_encode(['success' => true]);
         } else {
             echo json_encode(['success' => false, 'message' => 'Failed to save transaction.']);
+        }
+        exit;
+    }
+
+    if ($action === 'budget_edit_transaction' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $id = $input['id'] ?? '';
+        foreach ($data['budget']['transactions'] as &$t) {
+            if ($t['id'] === $id) {
+                $t['amount'] = (float)$input['amount'];
+                $t['date'] = $input['date'];
+                $t['categoryId'] = $input['categoryId'];
+                $t['note'] = trim($input['note'] ?? '');
+                break;
+            }
+        }
+        unset($t);
+        if (saveData($data)) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to edit transaction.']);
         }
         exit;
     }
@@ -443,7 +466,7 @@ if (isset($_GET['api'])) {
                 <!-- Summary Cards -->
                 <div class="grid grid-cols-2 gap-3 sm:gap-4 mb-8">
                     <div class="bg-gray-50 border border-gray-200 p-3 rounded-lg shadow-sm">
-                        <p class="text-[10px] sm:text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Total Budget</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Tracked Budget</p>
                         <p id="dash-budget-total" class="text-lg sm:text-xl font-black text-gray-800">$0.00</p>
                     </div>
                     <div class="bg-gray-50 border border-gray-200 p-3 rounded-lg shadow-sm">
@@ -502,6 +525,11 @@ if (isset($_GET['api'])) {
                         Save Transaction
                     </button>
                 </form>
+
+                <h3 class="font-bold text-gray-700 mt-10 mb-3 border-b-2 border-gray-100 pb-2">All Monthly Transactions</h3>
+                <div id="all-trans-list" class="space-y-2">
+                    <!-- Rendered by JS -->
+                </div>
             </section>
 
             <!-- SECTION: Manage Categories -->
@@ -677,6 +705,10 @@ if (isset($_GET['api'])) {
                     <label class="block text-sm font-medium text-gray-600 mb-1">Category Name</label>
                     <input type="text" id="new-cat-name" required placeholder="e.g. Eating Out" class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
+                <div class="mb-4 flex items-center bg-gray-50 p-3 rounded-lg border border-gray-200">
+                    <input type="checkbox" id="new-cat-tracked" checked class="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                    <label for="new-cat-tracked" class="ml-3 block text-sm font-bold text-gray-700 cursor-pointer">Track in Metrics</label>
+                </div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-600 mb-1">Monthly Budget Allocation ($)</label>
                     <input type="number" id="new-cat-budget" step="0.01" placeholder="0.00" class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
@@ -706,6 +738,10 @@ if (isset($_GET['api'])) {
                     <label class="block text-sm font-medium text-gray-600 mb-1">Category Name</label>
                     <input type="text" id="edit-cat-name" required class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
+                <div class="mb-4 flex items-center bg-gray-50 p-3 rounded-lg border border-gray-200">
+                    <input type="checkbox" id="edit-cat-tracked" class="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                    <label for="edit-cat-tracked" class="ml-3 block text-sm font-bold text-gray-700 cursor-pointer">Track in Metrics</label>
+                </div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-600 mb-1">Monthly Budget Allocation ($)</label>
                     <input type="number" id="edit-cat-budget" step="0.01" placeholder="0.00" class="w-full p-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
@@ -719,6 +755,38 @@ if (isset($_GET['api'])) {
                 <div class="flex space-x-2">
                     <button type="button" onclick="handleDeleteCategory()" class="flex-1 bg-red-100 text-red-700 py-2 rounded-lg font-medium hover:bg-red-200 transition-colors">Delete</button>
                     <button type="button" onclick="closeEditCategoryModal()" class="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Cancel</button>
+                    <button type="submit" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Edit Transaction Modal -->
+    <div id="edit-transaction-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center p-4 z-[60]">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-6">
+            <h3 class="text-xl font-bold mb-4">Edit Transaction</h3>
+            <form onsubmit="handleUpdateTransaction(event)">
+                <input type="hidden" id="edit-trans-id">
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Amount ($)</label>
+                    <input type="number" id="edit-trans-amount" step="0.01" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Date</label>
+                    <input type="date" id="edit-trans-date" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Category</label>
+                    <select id="edit-trans-category" required class="w-full p-3 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                        <!-- Populated via JS -->
+                    </select>
+                </div>
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Note (Optional)</label>
+                    <input type="text" id="edit-trans-note" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                <div class="flex space-x-3">
+                    <button type="button" onclick="closeEditTransactionModal()" class="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Cancel</button>
                     <button type="submit" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">Save</button>
                 </div>
             </form>
@@ -891,11 +959,54 @@ if (isset($_GET['api'])) {
                 if (data.success) {
                     budgetData = data.budget;
                     renderBudgetDashboard();
+                    renderAllTransactions(); // Refresh the list in Record tab
                     renderCategoryOptions();
                 }
             } catch (e) {
                 showToast("Failed to load budget data", true);
             }
+        }
+
+        // --- HIERARCHY / TRACKING HELPERS ---
+
+        function isCategoryTracked(catId) {
+            if (!catId) return true;
+            let current = budgetData.categories.find(c => c.id === catId);
+            while (current) {
+                if (current.tracked === false) return false;
+                if (!current.parentId) break;
+                current = budgetData.categories.find(c => c.id === current.parentId);
+            }
+            return true;
+        }
+
+        function getCategorySpentRecursive(catId, transactions) {
+            let cat = budgetData.categories.find(c => c.id === catId);
+            if (cat && cat.tracked === false) return 0; // Exclude entire untracked branch
+            
+            let spent = transactions.filter(t => t.categoryId === catId).reduce((sum, t) => sum + parseFloat(t.amount), 0);
+            const children = budgetData.categories.filter(c => c.parentId === catId);
+            children.forEach(child => { spent += getCategorySpentRecursive(child.id, transactions); });
+            return spent;
+        }
+
+        function getCategoryAllocatedRecursive(catId) {
+            let cat = budgetData.categories.find(c => c.id === catId);
+            if (cat && cat.tracked === false) return 0; // Exclude entire untracked branch
+
+            let allocated = parseFloat(cat?.allocated || 0);
+            const children = budgetData.categories.filter(c => c.parentId === catId);
+            children.forEach(child => { allocated += getCategoryAllocatedRecursive(child.id); });
+            return allocated;
+        }
+
+        // Used solely to subtract off-books allocation from the global budget
+        function getRawCategoryAllocatedRecursive(catId) {
+            let cat = budgetData.categories.find(c => c.id === catId);
+            let allocated = parseFloat(cat?.allocated || 0);
+            const children = budgetData.categories.filter(c => c.parentId === catId);
+            children.forEach(child => { allocated += getRawCategoryAllocatedRecursive(child.id); });
+            return allocated;
         }
 
         // --- DASHBOARD ---
@@ -904,25 +1015,39 @@ if (isset($_GET['api'])) {
             const currentMonth = now.getMonth();
             const currentYear = now.getFullYear();
             
-            // Filter transactions strictly for this month (using local date parsing to avoid timezone shift)
             const monthlyTrans = budgetData.transactions.filter(t => {
                 const [y, m, d] = t.date.split('-');
                 const localDate = new Date(y, m - 1, d);
                 return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear;
             });
 
-            const totalSpent = monthlyTrans.reduce((sum, t) => sum + parseFloat(t.amount), 0);
-            const budgetTotal = parseFloat(budgetData.total) || 0;
-            const remaining = budgetTotal - totalSpent;
+            // Calculate spent ONLY for tracked categories
+            const trackedMonthlyTrans = monthlyTrans.filter(t => isCategoryTracked(t.categoryId));
+            const totalSpent = trackedMonthlyTrans.reduce((sum, t) => sum + parseFloat(t.amount), 0);
+
+            // Subtract untracked category allocations from the global visible budget
+            let untrackedAllocated = 0;
+            budgetData.categories.forEach(c => {
+                if (c.tracked === false) {
+                    // Only process the highest level untracked categories to prevent double counting
+                    const parentTracked = c.parentId ? isCategoryTracked(c.parentId) : true;
+                    if (parentTracked) {
+                        untrackedAllocated += getRawCategoryAllocatedRecursive(c.id);
+                    }
+                }
+            });
+
+            const displayBudgetTotal = (parseFloat(budgetData.total) || 0) - untrackedAllocated;
+            const remaining = displayBudgetTotal - totalSpent;
 
             // "On Track" Math
             const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
             const currentDay = now.getDate();
             const percentTimePassed = currentDay / daysInMonth;
-            const percentSpent = budgetTotal > 0 ? (totalSpent / budgetTotal) : 0;
+            const percentSpent = displayBudgetTotal > 0 ? (totalSpent / displayBudgetTotal) : 0;
 
             const statusEl = document.getElementById('dash-status');
-            if (budgetTotal === 0) {
+            if (displayBudgetTotal === 0) {
                 statusEl.textContent = "⚠️ Budget Not Set";
                 statusEl.className = "text-sm sm:text-base font-bold text-yellow-600";
             } else if (percentSpent <= percentTimePassed) {
@@ -933,47 +1058,19 @@ if (isset($_GET['api'])) {
                 statusEl.className = "text-sm sm:text-base font-bold text-red-600";
             }
 
-            document.getElementById('dash-budget-total').textContent = `$${budgetTotal.toFixed(2)}`;
+            document.getElementById('dash-budget-total').textContent = `$${displayBudgetTotal.toFixed(2)}`;
             document.getElementById('dash-spent').textContent = `$${totalSpent.toFixed(2)}`;
             
             const remEl = document.getElementById('dash-remaining');
             remEl.textContent = remaining < 0 ? `-$${Math.abs(remaining).toFixed(2)}` : `$${remaining.toFixed(2)}`;
             remEl.className = remaining < 0 ? 'text-lg sm:text-xl font-black text-red-600' : 'text-lg sm:text-xl font-black text-blue-600';
 
-            renderCategoryBreakdown(monthlyTrans);
-            renderRecentTransactions(monthlyTrans);
+            renderCategoryBreakdown(trackedMonthlyTrans, percentTimePassed);
+            renderRecentTransactions(trackedMonthlyTrans);
         }
 
-        // --- CATEGORY HIERARCHY ENGINE ---
-        function buildCategoryTree(categories, parentId = null, prefix = '') {
-            let result = [];
-            let children = categories.filter(c => c.parentId === parentId);
-            children.sort((a, b) => a.name.localeCompare(b.name));
-            
-            children.forEach(child => {
-                result.push({ ...child, displayName: prefix + child.name });
-                result = result.concat(buildCategoryTree(categories, child.id, prefix + '— '));
-            });
-            return result;
-        }
-
-        function getCategorySpentRecursive(catId, transactions) {
-            let spent = transactions.filter(t => t.categoryId === catId).reduce((sum, t) => sum + parseFloat(t.amount), 0);
-            const children = budgetData.categories.filter(c => c.parentId === catId);
-            children.forEach(child => { spent += getCategorySpentRecursive(child.id, transactions); });
-            return spent;
-        }
-
-        function getCategoryAllocatedRecursive(catId) {
-            let cat = budgetData.categories.find(c => c.id === catId);
-            let allocated = parseFloat(cat?.allocated || 0);
-            const children = budgetData.categories.filter(c => c.parentId === catId);
-            children.forEach(child => { allocated += getCategoryAllocatedRecursive(child.id); });
-            return allocated;
-        }
-
-        function renderCategoryBreakdown(monthlyTrans) {
-            const rootCategories = budgetData.categories.filter(c => !c.parentId);
+        function renderCategoryBreakdown(monthlyTrans, pctTimePassed) {
+            const rootCategories = budgetData.categories.filter(c => !c.parentId && c.tracked !== false);
             rootCategories.sort((a, b) => a.name.localeCompare(b.name));
             let html = '';
             
@@ -981,39 +1078,54 @@ if (isset($_GET['api'])) {
                 const spent = getCategorySpentRecursive(root.id, monthlyTrans);
                 const allocated = getCategoryAllocatedRecursive(root.id);
                 
+                let catStatus = '';
+                if (allocated > 0) {
+                    catStatus = (spent / allocated) <= pctTimePassed 
+                        ? '<span title="On Track" class="text-[10px] ml-2">🟢</span>' 
+                        : '<span title="Overspending" class="text-[10px] ml-2">🔴</span>';
+                }
+
                 if (spent > 0 || allocated > 0) {
                     const pct = allocated > 0 ? Math.min(100, (spent / allocated) * 100) : (spent > 0 ? 100 : 0);
                     const color = pct >= 100 ? 'bg-red-500' : 'bg-blue-500';
                     html += `
                     <div class="mb-4">
-                        <div class="flex justify-between font-bold text-gray-800 pb-1">
-                            <span>${root.name}</span>
+                        <div class="flex justify-between items-center font-bold text-gray-800 pb-1">
+                            <span class="flex items-center">${root.name} ${catStatus}</span>
                             <span>$${spent.toFixed(2)} <span class="text-gray-400 font-medium text-sm">/ $${allocated.toFixed(2)}</span></span>
                         </div>
                         <div class="w-full bg-gray-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
                             <div class="${color} h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
                         </div>
-                        ${renderChildrenBreakdown(root.id, monthlyTrans, '')}
+                        ${renderChildrenBreakdown(root.id, monthlyTrans, '', pctTimePassed)}
                     </div>`;
                 }
             });
-            document.getElementById('dash-breakdown').innerHTML = html || '<p class="text-gray-500 text-sm italic">No budget allocations or spending yet this month.</p>';
+            document.getElementById('dash-breakdown').innerHTML = html || '<p class="text-gray-500 text-sm italic">No tracked budget allocations or spending yet this month.</p>';
         }
 
-        function renderChildrenBreakdown(parentId, monthlyTrans, prefix) {
-            const children = budgetData.categories.filter(c => c.parentId === parentId);
+        function renderChildrenBreakdown(parentId, monthlyTrans, prefix, pctTimePassed) {
+            const children = budgetData.categories.filter(c => c.parentId === parentId && c.tracked !== false);
             children.sort((a, b) => a.name.localeCompare(b.name));
             let html = '';
             children.forEach(child => {
                 const spent = getCategorySpentRecursive(child.id, monthlyTrans);
                 const allocated = getCategoryAllocatedRecursive(child.id);
+                
+                let catStatus = '';
+                if (allocated > 0) {
+                    catStatus = (spent / allocated) <= pctTimePassed 
+                        ? '<span title="On Track" class="text-[10px] ml-1">🟢</span>' 
+                        : '<span title="Overspending" class="text-[10px] ml-1">🔴</span>';
+                }
+
                 if (spent > 0 || allocated > 0) {
                     html += `
-                    <div class="flex justify-between text-sm text-gray-600 py-1 pl-4 border-t border-gray-100 last:border-0">
-                        <span class="truncate pr-2"><span class="text-gray-300 mr-1">↳</span>${prefix}${child.name}</span>
+                    <div class="flex justify-between items-center text-sm text-gray-600 py-1 pl-4 border-t border-gray-100 last:border-0">
+                        <span class="truncate pr-2 flex items-center"><span class="text-gray-300 mr-1">↳</span>${prefix}${child.name} ${catStatus}</span>
                         <span>$${spent.toFixed(2)} <span class="text-gray-400 text-xs">/ $${allocated.toFixed(2)}</span></span>
                     </div>
-                    ${renderChildrenBreakdown(child.id, monthlyTrans, prefix + '— ')}
+                    ${renderChildrenBreakdown(child.id, monthlyTrans, prefix + '— ', pctTimePassed)}
                     `;
                 }
             });
@@ -1028,13 +1140,10 @@ if (isset($_GET['api'])) {
             }
             
             // Sort newest first
-            let sorted = [...monthlyTrans].sort((a, b) => {
-                const da = new Date(a.date); const db = new Date(b.date);
-                return db - da;
-            });
+            let sorted = [...monthlyTrans].sort((a, b) => new Date(b.date) - new Date(a.date));
             
             let html = '';
-            sorted.slice(0, 10).forEach(t => { 
+            sorted.slice(0, 5).forEach(t => { 
                 const cat = budgetData.categories.find(c => c.id === t.categoryId);
                 const catName = cat ? cat.name : 'Unknown';
                 const [y, m, d] = t.date.split('-');
@@ -1048,7 +1157,51 @@ if (isset($_GET['api'])) {
                     </div>
                     <div class="flex items-center gap-3">
                         <span class="font-bold text-gray-900">$${parseFloat(t.amount).toFixed(2)}</span>
-                        <button onclick="deleteBudgetTrans('${t.id}')" class="text-gray-300 hover:text-red-500 transition-colors text-lg" title="Delete">🗑️</button>
+                    </div>
+                </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        function renderAllTransactions() {
+            const now = new Date();
+            const currentMonth = now.getMonth();
+            const currentYear = now.getFullYear();
+            
+            // Fetch ALL transactions including untracked for management UI
+            const monthlyTrans = budgetData.transactions.filter(t => {
+                const [y, m, d] = t.date.split('-');
+                const localDate = new Date(y, m - 1, d);
+                return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear;
+            });
+
+            const container = document.getElementById('all-trans-list');
+            if (monthlyTrans.length === 0) {
+                container.innerHTML = '<p class="text-sm text-gray-500 italic">No transactions recorded this month.</p>';
+                return;
+            }
+
+            let sorted = [...monthlyTrans].sort((a, b) => new Date(b.date) - new Date(a.date));
+            
+            let html = '';
+            sorted.forEach(t => { 
+                const cat = budgetData.categories.find(c => c.id === t.categoryId);
+                const catName = cat ? cat.name : 'Unknown';
+                const [y, m, d] = t.date.split('-');
+                const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+                const untrackedTag = isCategoryTracked(t.categoryId) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
+                
+                html += `
+                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
+                    <div class="flex-1 overflow-hidden pr-2">
+                        <p class="font-bold text-gray-800 text-sm truncate flex items-center">${catName} ${untrackedTag} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
+                        ${t.note ? `<p class="text-xs text-gray-500 truncate mt-0.5">${t.note}</p>` : ''}
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                        <span class="font-bold text-gray-900">$${parseFloat(t.amount).toFixed(2)}</span>
+                        <button onclick="openEditBudgetTrans('${t.id}')" class="text-gray-400 hover:text-blue-600 transition-colors text-lg" title="Edit">✏️</button>
+                        <button onclick="deleteBudgetTrans('${t.id}')" class="text-gray-400 hover:text-red-500 transition-colors text-lg" title="Delete">🗑️</button>
                     </div>
                 </div>
                 `;
@@ -1097,6 +1250,49 @@ if (isset($_GET['api'])) {
             }
         }
 
+        function openEditBudgetTrans(id) {
+            const t = budgetData.transactions.find(x => x.id === id);
+            if (!t) return;
+
+            document.getElementById('edit-trans-id').value = t.id;
+            document.getElementById('edit-trans-amount').value = t.amount;
+            document.getElementById('edit-trans-date').value = t.date;
+            document.getElementById('edit-trans-note').value = t.note || '';
+            
+            // Setup Categories
+            const tree = buildCategoryTree(budgetData.categories);
+            let transHtml = '<option value="" disabled>-- Select Category --</option>';
+            tree.forEach(c => { transHtml += `<option value="${c.id}">${c.displayName}</option>`; });
+            
+            const select = document.getElementById('edit-trans-category');
+            select.innerHTML = transHtml;
+            select.value = t.categoryId;
+
+            document.getElementById('edit-transaction-modal').classList.remove('hidden');
+        }
+
+        function closeEditTransactionModal() {
+            document.getElementById('edit-transaction-modal').classList.add('hidden');
+        }
+
+        async function handleUpdateTransaction(e) {
+            e.preventDefault();
+            const id = document.getElementById('edit-trans-id').value;
+            const amount = document.getElementById('edit-trans-amount').value;
+            const date = document.getElementById('edit-trans-date').value;
+            const categoryId = document.getElementById('edit-trans-category').value;
+            const note = document.getElementById('edit-trans-note').value;
+
+            const res = await fetch('?api=budget_edit_transaction', {
+                method: 'POST', body: JSON.stringify({ id, amount, date, categoryId, note })
+            });
+            if ((await res.json()).success) {
+                showToast("Transaction updated!");
+                await loadBudgetData();
+                closeEditTransactionModal();
+            }
+        }
+
         async function deleteBudgetTrans(id) {
             if(!confirm("Are you sure you want to delete this transaction?")) return;
             const res = await fetch('?api=budget_del_transaction', { method: 'POST', body: JSON.stringify({ id }) });
@@ -1107,6 +1303,18 @@ if (isset($_GET['api'])) {
         }
 
         // --- CATEGORIES ---
+        function buildCategoryTree(categories, parentId = null, prefix = '') {
+            let result = [];
+            let children = categories.filter(c => c.parentId === parentId);
+            children.sort((a, b) => a.name.localeCompare(b.name));
+            
+            children.forEach(child => {
+                result.push({ ...child, displayName: prefix + child.name });
+                result = result.concat(buildCategoryTree(categories, child.id, prefix + '— '));
+            });
+            return result;
+        }
+
         function renderCategoryOptions() {
             const tree = buildCategoryTree(budgetData.categories);
             
@@ -1127,10 +1335,13 @@ if (isset($_GET['api'])) {
             } else {
                 let listHtml = '';
                 tree.forEach(c => {
+                    // Show full recursive allocated here for visual management
                     const totalAlloc = getCategoryAllocatedRecursive(c.id);
+                    const trackedText = c.tracked === false ? '<span title="Not tracked in metrics" class="text-[10px] ml-1">🙈</span>' : '';
+
                     listHtml += `
                     <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm text-gray-800 hover:bg-gray-50 px-1 rounded transition-colors">
-                        <span class="truncate">${c.displayName}</span>
+                        <span class="truncate flex items-center">${c.displayName} ${trackedText}</span>
                         <div class="flex items-center gap-3 shrink-0 ml-2">
                             <span class="font-medium text-gray-500">$${totalAlloc.toFixed(2)}</span>
                             <button onclick="openEditCategoryModal('${c.id}')" class="text-blue-600 hover:text-blue-800 hover:bg-blue-100 font-bold px-3 py-1 bg-blue-50 rounded-lg transition-colors">Edit</button>
@@ -1144,6 +1355,7 @@ if (isset($_GET['api'])) {
         function openNewCategoryModal() {
             document.getElementById('new-cat-name').value = '';
             document.getElementById('new-cat-budget').value = '';
+            document.getElementById('new-cat-tracked').checked = true;
             document.getElementById('new-cat-parent').value = '';
             document.getElementById('new-category-modal').classList.remove('hidden');
         }
@@ -1154,10 +1366,11 @@ if (isset($_GET['api'])) {
             const name = document.getElementById('new-cat-name').value;
             const parentId = document.getElementById('new-cat-parent').value;
             const allocated = document.getElementById('new-cat-budget').value;
+            const tracked = document.getElementById('new-cat-tracked').checked;
             
             const newId = generateUUID();
             const res = await fetch('?api=budget_add_category', {
-                method: 'POST', body: JSON.stringify({ id: newId, name, parentId, allocated })
+                method: 'POST', body: JSON.stringify({ id: newId, name, parentId, allocated, tracked })
             });
             if ((await res.json()).success) {
                 showToast("Category created!");
@@ -1180,6 +1393,7 @@ if (isset($_GET['api'])) {
             document.getElementById('edit-cat-id').value = cat.id;
             document.getElementById('edit-cat-name').value = cat.name;
             document.getElementById('edit-cat-budget').value = cat.allocated || '';
+            document.getElementById('edit-cat-tracked').checked = cat.tracked !== false; // default true if missing
             document.getElementById('edit-cat-parent').value = cat.parentId || '';
             
             document.getElementById('edit-category-modal').classList.remove('hidden');
@@ -1192,10 +1406,11 @@ if (isset($_GET['api'])) {
             const id = document.getElementById('edit-cat-id').value;
             const name = document.getElementById('edit-cat-name').value;
             const allocated = document.getElementById('edit-cat-budget').value;
+            const tracked = document.getElementById('edit-cat-tracked').checked;
             const parentId = document.getElementById('edit-cat-parent').value;
             
             const res = await fetch('?api=budget_edit_category', {
-                method: 'POST', body: JSON.stringify({ id, name, parentId, allocated })
+                method: 'POST', body: JSON.stringify({ id, name, parentId, allocated, tracked })
             });
             if ((await res.json()).success) {
                 showToast("Category updated!");
