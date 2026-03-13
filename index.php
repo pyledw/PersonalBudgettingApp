@@ -421,8 +421,8 @@ if (isset($_GET['api'])) {
     <!-- Unified Header & Navigation -->
     <header class="bg-blue-600 text-white shadow-md sticky top-0 z-10 no-print">
         <div class="max-w-3xl mx-auto px-2 sm:px-4 pt-4 pb-0">
-            <!-- App Switcher -->
-            <div class="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-3 px-2 gap-3">
+            <!-- App Switcher & Menu -->
+            <div class="flex justify-between items-center mb-3 px-2 gap-3">
                 <div class="flex items-center gap-2">
                     <span class="text-2xl">💰</span>
                     <select id="app-selector" onchange="switchApp(this.value)" class="bg-blue-800 text-white border border-blue-500 rounded py-2 px-3 text-lg font-bold outline-none cursor-pointer hover:bg-blue-700 transition-colors">
@@ -430,13 +430,21 @@ if (isset($_GET['api'])) {
                         <option value="grocery">Grocery Tracker</option>
                     </select>
                 </div>
+                <!-- Budget Hamburger Menu -->
+                <div id="budget-menu-container" class="relative">
+                    <button id="menu-btn" onclick="toggleMenu()" class="text-white text-3xl focus:outline-none hover:text-blue-200 transition-colors">☰</button>
+                    <div id="settings-menu" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-md shadow-xl py-1 z-50 text-gray-800 border border-gray-200">
+                        <div class="px-4 py-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100">Settings & History</div>
+                        <button onclick="switchBudgetTab('cat'); toggleMenu();" class="block w-full text-left px-4 py-3 hover:bg-blue-50 hover:text-blue-700 transition-colors font-medium text-sm">📁 Manage Categories</button>
+                        <button onclick="switchBudgetTab('history'); toggleMenu();" class="block w-full text-left px-4 py-3 hover:bg-blue-50 hover:text-blue-700 transition-colors font-medium text-sm">📜 All Spend History</button>
+                    </div>
+                </div>
             </div>
             
             <!-- Budget Tabs -->
             <div id="nav-budget" class="flex gap-1">
                 <button onclick="switchBudgetTab('dash')" id="tab-b-dash" class="flex-1 bg-blue-700 hover:bg-blue-800 py-3 px-1 rounded-t-lg font-medium transition-colors text-[11px] sm:text-sm md:text-base leading-tight">Dashboard</button>
                 <button onclick="switchBudgetTab('trans')" id="tab-b-trans" class="flex-1 bg-blue-500 hover:bg-blue-800 py-3 px-1 rounded-t-lg font-medium transition-colors text-[11px] sm:text-sm md:text-base leading-tight">Record Spend</button>
-                <button onclick="switchBudgetTab('cat')" id="tab-b-cat" class="flex-1 bg-blue-500 hover:bg-blue-800 py-3 px-1 rounded-t-lg font-medium transition-colors text-[11px] sm:text-sm md:text-base leading-tight">Categories</button>
             </div>
 
             <!-- Grocery Tabs -->
@@ -458,9 +466,12 @@ if (isset($_GET['api'])) {
 
             <!-- SECTION: Budget Dashboard -->
             <section id="sec-budget-dash" class="bg-white p-6 rounded-b-lg rounded-t-none shadow-md">
-                <div class="flex justify-between items-center mb-6">
-                    <h2 class="text-2xl font-semibold text-gray-700">Monthly Overview</h2>
-                    <button onclick="openBudgetModal()" class="text-sm bg-blue-100 text-blue-700 px-3 py-2 rounded-lg hover:bg-blue-200 transition-colors font-bold whitespace-nowrap border border-blue-200 shadow-sm">⚙️ Set Budget</button>
+                <div class="flex justify-between items-start sm:items-center mb-6">
+                    <div>
+                        <h2 class="text-2xl font-semibold text-gray-700">Monthly Overview</h2>
+                        <p class="text-sm font-medium text-gray-500 mt-0.5" id="dash-days-left"></p>
+                    </div>
+                    <button onclick="openBudgetModal()" class="text-sm bg-blue-100 text-blue-700 px-3 py-2 rounded-lg hover:bg-blue-200 transition-colors font-bold whitespace-nowrap border border-blue-200 shadow-sm mt-1 sm:mt-0">⚙️ Set Budget</button>
                 </div>
 
                 <!-- Summary Cards -->
@@ -526,15 +537,20 @@ if (isset($_GET['api'])) {
                     </button>
                 </form>
 
-                <h3 class="font-bold text-gray-700 mt-10 mb-3 border-b-2 border-gray-100 pb-2">All Monthly Transactions</h3>
+                <div class="flex justify-between items-end mt-10 mb-3 border-b-2 border-gray-100 pb-2 gap-4">
+                    <h3 class="font-bold text-gray-700 whitespace-nowrap">All Monthly Transactions</h3>
+                    <input type="text" id="trans-search" oninput="renderAllTransactions()" placeholder="Search..." class="text-sm font-normal p-1.5 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none w-full sm:w-1/3">
+                </div>
                 <div id="all-trans-list" class="space-y-2">
                     <!-- Rendered by JS -->
                 </div>
             </section>
 
             <!-- SECTION: Manage Categories -->
-            <section id="sec-budget-cat" class="bg-white p-6 rounded-b-lg rounded-t-none shadow-md hidden">
-                <h2 class="text-2xl font-semibold mb-4 text-gray-700">Manage Categories</h2>
+            <section id="sec-budget-cat" class="bg-white p-6 rounded-b-lg shadow-md hidden">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-2xl font-semibold text-gray-700">Manage Categories</h2>
+                </div>
                 <div class="mb-6">
                     <button onclick="openNewCategoryModal()" class="w-full bg-blue-50 text-blue-700 font-bold py-3 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors shadow-sm">
                         + Add New Category
@@ -545,6 +561,37 @@ if (isset($_GET['api'])) {
                     <div id="cat-list-container">
                         <!-- Renders a flat tree with indents -->
                     </div>
+                </div>
+            </section>
+
+            <!-- SECTION: All Spend History -->
+            <section id="sec-budget-history" class="bg-white p-6 rounded-b-lg shadow-md hidden">
+                <h2 class="text-2xl font-semibold mb-4 text-gray-700">All Spend History</h2>
+                <div class="flex flex-col md:flex-row gap-3 mb-6 bg-gray-50 p-4 rounded-lg border border-gray-200">
+                    <div class="flex-1">
+                        <label class="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Search text</label>
+                        <input type="text" id="hist-search" oninput="renderHistoryTransactions()" placeholder="Search amount, note..." class="w-full p-2 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-sm">
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Filter Category</label>
+                        <select id="hist-category" onchange="renderHistoryTransactions()" class="w-full p-2 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none bg-white text-sm">
+                            <option value="all">All Categories</option>
+                            <!-- Populated via JS -->
+                        </select>
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Sort By</label>
+                        <select id="hist-sort" onchange="renderHistoryTransactions()" class="w-full p-2 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none bg-white text-sm">
+                            <option value="date-desc">Date (Newest First)</option>
+                            <option value="date-asc">Date (Oldest First)</option>
+                            <option value="amt-desc">Amount (High to Low)</option>
+                            <option value="amt-asc">Amount (Low to High)</option>
+                            <option value="cat-asc">Category (A to Z)</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="hist-list" class="space-y-2">
+                    <!-- Rendered by JS -->
                 </div>
             </section>
         </div>
@@ -678,6 +725,22 @@ if (isset($_GET['api'])) {
     <!-- ========================================== -->
     <!-- MODALS (Global Overlays) -->
     <!-- ========================================== -->
+
+    <!-- Category Transactions Modal -->
+    <div id="cat-trans-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center p-4 z-[60]">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 max-h-[90vh] flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold text-gray-800" id="cat-trans-title">Category Transactions</h3>
+                <button onclick="closeCatTransModal()" class="text-gray-500 hover:text-gray-800 text-3xl leading-none">&times;</button>
+            </div>
+            <div class="overflow-y-auto flex-1 pr-2 space-y-2" id="cat-trans-list">
+                <!-- Renders specific category transactions dynamically -->
+            </div>
+            <div class="mt-4 pt-4 border-t border-gray-200">
+                <button onclick="closeCatTransModal()" class="w-full bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Close</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Edit Total Budget Modal -->
     <div id="edit-budget-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center p-4 z-50">
@@ -890,6 +953,21 @@ if (isset($_GET['api'])) {
             switchApp('budget'); // Start on budget app by default
         });
 
+        // Close menu if clicking outside of it
+        document.addEventListener('click', function(event) {
+            const menu = document.getElementById('settings-menu');
+            const btn = document.getElementById('menu-btn');
+            if (menu && !menu.classList.contains('hidden')) {
+                if (!menu.contains(event.target) && !btn.contains(event.target)) {
+                    menu.classList.add('hidden');
+                }
+            }
+        });
+
+        function toggleMenu() {
+            document.getElementById('settings-menu').classList.toggle('hidden');
+        }
+
         function switchApp(appName) {
             document.getElementById('app-selector').value = appName;
             
@@ -898,6 +976,7 @@ if (isset($_GET['api'])) {
                 document.getElementById('app-grocery').classList.add('hidden');
                 document.getElementById('nav-budget').classList.remove('hidden');
                 document.getElementById('nav-grocery').classList.add('hidden');
+                document.getElementById('budget-menu-container').classList.remove('hidden');
                 loadBudgetData(); // Load fresh budget data from server
                 switchBudgetTab('dash');
             } else {
@@ -905,17 +984,24 @@ if (isset($_GET['api'])) {
                 document.getElementById('app-grocery').classList.remove('hidden');
                 document.getElementById('nav-budget').classList.add('hidden');
                 document.getElementById('nav-grocery').classList.remove('hidden');
+                document.getElementById('budget-menu-container').classList.add('hidden');
                 switchGroceryTab('record');
             }
         }
 
         function switchBudgetTab(tabId) {
-            ['dash', 'trans', 'cat'].forEach(id => {
-                document.getElementById(`sec-budget-${id}`).classList.add('hidden');
-                document.getElementById(`tab-b-${id}`).classList.replace('bg-blue-700', 'bg-blue-500');
+            ['dash', 'trans', 'cat', 'history'].forEach(id => {
+                const sec = document.getElementById(`sec-budget-${id}`);
+                if (sec) sec.classList.add('hidden');
+                const tab = document.getElementById(`tab-b-${id}`);
+                if (tab) tab.classList.replace('bg-blue-700', 'bg-blue-500');
             });
-            document.getElementById(`sec-budget-${tabId}`).classList.remove('hidden');
-            document.getElementById(`tab-b-${tabId}`).classList.replace('bg-blue-500', 'bg-blue-700');
+            const activeSec = document.getElementById(`sec-budget-${tabId}`);
+            if (activeSec) activeSec.classList.remove('hidden');
+            const activeTab = document.getElementById(`tab-b-${tabId}`);
+            if (activeTab) activeTab.classList.replace('bg-blue-500', 'bg-blue-700');
+            
+            if (tabId === 'history') renderHistoryTransactions();
         }
 
         function switchGroceryTab(tabId) {
@@ -961,6 +1047,12 @@ if (isset($_GET['api'])) {
                     renderBudgetDashboard();
                     renderAllTransactions(); // Refresh the list in Record tab
                     renderCategoryOptions();
+                    
+                    // Refresh history tab if active
+                    const historySec = document.getElementById('sec-budget-history');
+                    if (historySec && !historySec.classList.contains('hidden')) {
+                        renderHistoryTransactions();
+                    }
                 }
             } catch (e) {
                 showToast("Failed to load budget data", true);
@@ -1009,6 +1101,16 @@ if (isset($_GET['api'])) {
             return allocated;
         }
 
+        // Helper to get array of all ID's beneath a category (including itself)
+        function getCategoryAndChildrenIds(catId) {
+            let ids = [catId];
+            const children = budgetData.categories.filter(c => c.parentId === catId);
+            children.forEach(child => {
+                ids = ids.concat(getCategoryAndChildrenIds(child.id));
+            });
+            return ids;
+        }
+
         // --- DASHBOARD ---
         function renderBudgetDashboard() {
             const now = new Date();
@@ -1040,11 +1142,15 @@ if (isset($_GET['api'])) {
             const displayBudgetTotal = (parseFloat(budgetData.total) || 0) - untrackedAllocated;
             const remaining = displayBudgetTotal - totalSpent;
 
-            // "On Track" Math
+            // "On Track" Math & Days Left Math
             const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
             const currentDay = now.getDate();
             const percentTimePassed = currentDay / daysInMonth;
             const percentSpent = displayBudgetTotal > 0 ? (totalSpent / displayBudgetTotal) : 0;
+            
+            const daysLeft = daysInMonth - currentDay;
+            const daysLeftText = daysLeft === 0 ? "Last day of the month!" : `⏳ ${daysLeft} days left in the month`;
+            document.getElementById('dash-days-left').textContent = daysLeftText;
 
             const statusEl = document.getElementById('dash-status');
             if (displayBudgetTotal === 0) {
@@ -1091,7 +1197,7 @@ if (isset($_GET['api'])) {
                     html += `
                     <div class="mb-4">
                         <div class="flex justify-between items-center font-bold text-gray-800 pb-1">
-                            <span class="flex items-center">${root.name} ${catStatus}</span>
+                            <button onclick="viewCategoryTransactions('${root.id}')" class="flex items-center hover:text-blue-600 hover:underline transition-colors text-left" title="Click to view transactions">${root.name} ${catStatus}</button>
                             <span>$${spent.toFixed(2)} <span class="text-gray-400 font-medium text-sm">/ $${allocated.toFixed(2)}</span></span>
                         </div>
                         <div class="w-full bg-gray-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
@@ -1122,7 +1228,10 @@ if (isset($_GET['api'])) {
                 if (spent > 0 || allocated > 0) {
                     html += `
                     <div class="flex justify-between items-center text-sm text-gray-600 py-1 pl-4 border-t border-gray-100 last:border-0">
-                        <span class="truncate pr-2 flex items-center"><span class="text-gray-300 mr-1">↳</span>${prefix}${child.name} ${catStatus}</span>
+                        <span class="truncate pr-2 flex items-center">
+                            <span class="text-gray-300 mr-1">↳</span>
+                            <button onclick="viewCategoryTransactions('${child.id}')" class="hover:text-blue-600 hover:underline transition-colors flex items-center" title="Click to view transactions">${prefix}${child.name} ${catStatus}</button>
+                        </span>
                         <span>$${spent.toFixed(2)} <span class="text-gray-400 text-xs">/ $${allocated.toFixed(2)}</span></span>
                     </div>
                     ${renderChildrenBreakdown(child.id, monthlyTrans, prefix + '— ', pctTimePassed)}
@@ -1130,6 +1239,55 @@ if (isset($_GET['api'])) {
                 }
             });
             return html;
+        }
+
+        function viewCategoryTransactions(catId) {
+            const cat = budgetData.categories.find(c => c.id === catId);
+            if (!cat) return;
+
+            document.getElementById('cat-trans-title').textContent = `${cat.name} (Current Month)`;
+            const now = new Date();
+            const currentMonth = now.getMonth();
+            const currentYear = now.getFullYear();
+
+            // Include child categories recursively so the sum matches the "Spent" column in the dashboard
+            const allCatIds = getCategoryAndChildrenIds(catId);
+
+            const monthlyTrans = budgetData.transactions.filter(t => {
+                const [y, m, d] = t.date.split('-');
+                const localDate = new Date(y, m - 1, d);
+                return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear && allCatIds.includes(t.categoryId);
+            });
+
+            const container = document.getElementById('cat-trans-list');
+            if (monthlyTrans.length === 0) {
+                container.innerHTML = '<p class="text-sm text-gray-500 italic py-4 text-center">No transactions recorded for this category.</p>';
+            } else {
+                let sorted = [...monthlyTrans].sort((a, b) => new Date(b.date) - new Date(a.date));
+                let html = '';
+                sorted.forEach(t => {
+                    const c = budgetData.categories.find(x => x.id === t.categoryId);
+                    const cName = c ? c.name : 'Unknown';
+                    const [y, m, d] = t.date.split('-');
+                    const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+                    html += `
+                    <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
+                        <div class="flex-1 overflow-hidden pr-2">
+                            <p class="font-bold text-gray-800 text-sm truncate flex items-center">${cName} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
+                            ${t.note ? `<p class="text-xs text-gray-500 truncate mt-0.5">${t.note}</p>` : ''}
+                        </div>
+                        <span class="font-bold text-gray-900 shrink-0">$${parseFloat(t.amount).toFixed(2)}</span>
+                    </div>
+                    `;
+                });
+                container.innerHTML = html;
+            }
+
+            document.getElementById('cat-trans-modal').classList.remove('hidden');
+        }
+
+        function closeCatTransModal() {
+            document.getElementById('cat-trans-modal').classList.add('hidden');
         }
 
         function renderRecentTransactions(monthlyTrans) {
@@ -1168,17 +1326,31 @@ if (isset($_GET['api'])) {
             const now = new Date();
             const currentMonth = now.getMonth();
             const currentYear = now.getFullYear();
+            const searchQuery = document.getElementById('trans-search')?.value.toLowerCase() || '';
             
             // Fetch ALL transactions including untracked for management UI
-            const monthlyTrans = budgetData.transactions.filter(t => {
+            let monthlyTrans = budgetData.transactions.filter(t => {
                 const [y, m, d] = t.date.split('-');
                 const localDate = new Date(y, m - 1, d);
                 return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear;
             });
 
+            // Filter by search query if text exists
+            if (searchQuery) {
+                monthlyTrans = monthlyTrans.filter(t => {
+                    const cat = budgetData.categories.find(c => c.id === t.categoryId);
+                    const catName = cat ? cat.name.toLowerCase() : 'unknown';
+                    const amountStr = t.amount.toString();
+                    const noteStr = (t.note || '').toLowerCase();
+                    const dateStr = t.date;
+                    
+                    return catName.includes(searchQuery) || amountStr.includes(searchQuery) || noteStr.includes(searchQuery) || dateStr.includes(searchQuery);
+                });
+            }
+
             const container = document.getElementById('all-trans-list');
             if (monthlyTrans.length === 0) {
-                container.innerHTML = '<p class="text-sm text-gray-500 italic">No transactions recorded this month.</p>';
+                container.innerHTML = '<p class="text-sm text-gray-500 italic">No transactions found.</p>';
                 return;
             }
 
@@ -1190,6 +1362,78 @@ if (isset($_GET['api'])) {
                 const catName = cat ? cat.name : 'Unknown';
                 const [y, m, d] = t.date.split('-');
                 const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+                const untrackedTag = isCategoryTracked(t.categoryId) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
+                
+                html += `
+                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
+                    <div class="flex-1 overflow-hidden pr-2">
+                        <p class="font-bold text-gray-800 text-sm truncate flex items-center">${catName} ${untrackedTag} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
+                        ${t.note ? `<p class="text-xs text-gray-500 truncate mt-0.5">${t.note}</p>` : ''}
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                        <span class="font-bold text-gray-900">$${parseFloat(t.amount).toFixed(2)}</span>
+                        <button onclick="openEditBudgetTrans('${t.id}')" class="text-gray-400 hover:text-blue-600 transition-colors text-lg" title="Edit">✏️</button>
+                        <button onclick="deleteBudgetTrans('${t.id}')" class="text-gray-400 hover:text-red-500 transition-colors text-lg" title="Delete">🗑️</button>
+                    </div>
+                </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        // --- ALL SPEND HISTORY ---
+        function renderHistoryTransactions() {
+            const searchQuery = document.getElementById('hist-search').value.toLowerCase();
+            const categoryFilter = document.getElementById('hist-category').value;
+            const sortBy = document.getElementById('hist-sort').value;
+
+            let filteredTrans = budgetData.transactions.filter(t => {
+                const cat = budgetData.categories.find(c => c.id === t.categoryId);
+                const catName = cat ? cat.name.toLowerCase() : 'unknown';
+                const amountStr = t.amount.toString();
+                const noteStr = (t.note || '').toLowerCase();
+                const dateStr = t.date;
+                
+                // Match search
+                const matchesSearch = !searchQuery || catName.includes(searchQuery) || amountStr.includes(searchQuery) || noteStr.includes(searchQuery) || dateStr.includes(searchQuery);
+                
+                // Match category
+                let matchesCat = true;
+                if (categoryFilter !== 'all') {
+                    // Includes child categories in the filter
+                    const validIds = getCategoryAndChildrenIds(categoryFilter);
+                    matchesCat = validIds.includes(t.categoryId);
+                }
+
+                return matchesSearch && matchesCat;
+            });
+
+            // Sort
+            filteredTrans.sort((a, b) => {
+                if (sortBy === 'date-desc') return new Date(b.date) - new Date(a.date);
+                if (sortBy === 'date-asc') return new Date(a.date) - new Date(b.date);
+                if (sortBy === 'amt-desc') return parseFloat(b.amount) - parseFloat(a.amount);
+                if (sortBy === 'amt-asc') return parseFloat(a.amount) - parseFloat(b.amount);
+                if (sortBy === 'cat-asc') {
+                    const catA = budgetData.categories.find(c => c.id === a.categoryId)?.name || 'Unknown';
+                    const catB = budgetData.categories.find(c => c.id === b.categoryId)?.name || 'Unknown';
+                    return catA.localeCompare(catB);
+                }
+                return 0;
+            });
+
+            const container = document.getElementById('hist-list');
+            if (filteredTrans.length === 0) {
+                container.innerHTML = '<p class="text-sm text-gray-500 italic py-4 text-center">No transactions found matching criteria.</p>';
+                return;
+            }
+
+            let html = '';
+            filteredTrans.forEach(t => { 
+                const cat = budgetData.categories.find(c => c.id === t.categoryId);
+                const catName = cat ? cat.name : 'Unknown';
+                const [y, m, d] = t.date.split('-');
+                const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {year: 'numeric', month:'short', day:'numeric'});
                 const untrackedTag = isCategoryTracked(t.categoryId) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
                 
                 html += `
@@ -1327,6 +1571,16 @@ if (isset($_GET['api'])) {
             let parentHtml = '<option value="">None (Top Level Category)</option>';
             tree.forEach(c => { parentHtml += `<option value="${c.id}">${c.displayName}</option>`; });
             document.getElementById('new-cat-parent').innerHTML = parentHtml;
+
+            // Dropdown for the History Filter
+            let histHtml = '<option value="all">All Categories</option>';
+            tree.forEach(c => { histHtml += `<option value="${c.id}">${c.displayName}</option>`; });
+            const histSelect = document.getElementById('hist-category');
+            if (histSelect) {
+                const prevVal = histSelect.value;
+                histSelect.innerHTML = histHtml;
+                if(prevVal) histSelect.value = prevVal; // preserve selection
+            }
 
             // List in Categories Tab
             const listContainer = document.getElementById('cat-list-container');
