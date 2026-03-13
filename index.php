@@ -6,6 +6,71 @@
 // We use one master text file to store all application data (Budget + Grocery)
 $dataFile = __DIR__ . '/grocery_data.json';
 
+// --- PWA: Dynamic Manifest ---
+if (isset($_GET['manifest'])) {
+    if ($_GET['manifest'] === 'icon') {
+        header('Content-Type: image/svg+xml');
+        echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#2563eb"/><text x="50%" y="50%" dominant-baseline="central" text-anchor="middle" font-size="250">💰</text></svg>';
+        exit;
+    }
+    
+    header('Content-Type: application/manifest+json');
+    $b64Icon = 'data:image/svg+xml;base64,' . base64_encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#2563eb"/><text x="50%" y="50%" dominant-baseline="central" text-anchor="middle" font-size="250">💰</text></svg>');
+    
+    echo json_encode([
+        "name" => "FinTracker",
+        "short_name" => "FinTracker",
+        "start_url" => "./",
+        "display" => "standalone",
+        "background_color" => "#f3f4f6",
+        "theme_color" => "#2563eb",
+        "icons" => [
+            [
+                "src" => $b64Icon,
+                "sizes" => "192x192 512x512",
+                "type" => "image/svg+xml",
+                "purpose" => "any maskable"
+            ]
+        ]
+    ]);
+    exit;
+}
+
+// --- PWA: Dynamic Service Worker ---
+if (isset($_GET['sw'])) {
+    header('Content-Type: application/javascript');
+    echo "
+    const CACHE_NAME = 'fintracker-cache-v1';
+    const ASSETS = [
+        './',
+        'https://cdn.tailwindcss.com',
+        'https://unpkg.com/html5-qrcode',
+        'https://cdn.jsdelivr.net/npm/chart.js'
+    ];
+
+    self.addEventListener('install', event => {
+        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)));
+    });
+
+    self.addEventListener('fetch', event => {
+        // Only handle GET requests, ignore POST/API
+        if (event.request.method !== 'GET') return;
+        
+        const url = new URL(event.request.url);
+        // Bypass caching for dynamic backend API calls
+        if (url.search.includes('api=') || url.search.includes('manifest=') || url.search.includes('sw=')) {
+            return fetch(event.request);
+        }
+
+        // Network-first strategy: try grabbing latest, fallback to cache if offline
+        event.respondWith(
+            fetch(event.request).catch(() => caches.match(event.request))
+        );
+    });
+    ";
+    exit;
+}
+
 // Helper to read data and ensure proper data structures exist
 function readData() {
     global $dataFile;
@@ -275,6 +340,15 @@ if (isset($_GET['api'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>FinTracker</title>
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#2563eb">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="FinTracker">
+    <link rel="apple-touch-icon" href="?manifest=icon">
+    <link rel="manifest" href="?manifest=1">
+
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -701,6 +775,17 @@ if (isset($_GET['api'])) {
 
     <!-- Javascript Logic -->
     <script>
+        // ==========================================
+        // PWA Service Worker Registration
+        // ==========================================
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('?sw=1').then(reg => {
+                    console.log('PWA Service Worker registered.', reg.scope);
+                }).catch(err => console.log('SW registration failed:', err));
+            });
+        }
+
         // ==========================================
         // APP INITIALIZATION & NAVIGATION
         // ==========================================
