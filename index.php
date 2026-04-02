@@ -71,6 +71,14 @@
 
             <!-- SECTION: Budget Dashboard -->
             <section id="sec-budget-dash" class="bg-white p-6 rounded-b-lg rounded-t-none shadow-md">
+                
+                <!-- Month Navigator -->
+                <div class="flex items-center justify-between bg-blue-100 text-blue-800 rounded-lg p-2 mb-6">
+                    <button onclick="changeBudgetMonth(-1)" class="px-3 py-1 bg-white rounded shadow-sm hover:bg-blue-50 transition-colors font-bold">&larr; Prev</button>
+                    <span id="budget-month-display" class="font-bold text-base sm:text-lg"></span>
+                    <button onclick="changeBudgetMonth(1)" class="px-3 py-1 bg-white rounded shadow-sm hover:bg-blue-50 transition-colors font-bold">Next &rarr;</button>
+                </div>
+
                 <div class="flex justify-between items-start sm:items-center mb-6">
                     <div>
                         <h2 class="text-2xl font-semibold text-gray-700">Monthly Overview</h2>
@@ -133,9 +141,13 @@
                             <button type="button" onclick="openNewCategoryModal()" class="bg-gray-100 text-gray-800 border border-gray-300 px-4 rounded-lg font-bold whitespace-nowrap hover:bg-gray-200">+ New</button>
                         </div>
                     </div>
-                    <div class="mb-6">
+                    <div class="mb-4">
                         <label class="block text-sm font-medium text-gray-600 mb-1">Note (Optional)</label>
                         <input type="text" id="b-trans-note" placeholder="Where / What?" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    </div>
+                    <div class="mb-6 flex items-center bg-gray-50 p-3 rounded-lg border border-gray-200">
+                        <input type="checkbox" id="b-trans-tracked" checked class="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                        <label for="b-trans-tracked" class="ml-3 block text-sm font-bold text-gray-700 cursor-pointer">Count towards budget metrics</label>
                     </div>
                     <button type="submit" class="w-full bg-blue-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors">
                         Save Transaction
@@ -143,7 +155,7 @@
                 </form>
 
                 <div class="flex justify-between items-end mt-10 mb-3 border-b-2 border-gray-100 pb-2 gap-4">
-                    <h3 class="font-bold text-gray-700 whitespace-nowrap">All Monthly Transactions</h3>
+                    <h3 class="font-bold text-gray-700 whitespace-nowrap" id="all-trans-title">All Monthly Transactions</h3>
                     <input type="text" id="trans-search" oninput="renderAllTransactions()" placeholder="Search..." class="text-sm font-normal p-1.5 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none w-full sm:w-1/3">
                 </div>
                 <div id="all-trans-list" class="space-y-2">
@@ -449,9 +461,13 @@
                         <!-- Populated via JS -->
                     </select>
                 </div>
-                <div class="mb-6">
+                <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-600 mb-1">Note (Optional)</label>
                     <input type="text" id="edit-trans-note" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                <div class="mb-6 flex items-center bg-gray-50 p-3 rounded-lg border border-gray-200">
+                    <input type="checkbox" id="edit-trans-tracked" checked class="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                    <label for="edit-trans-tracked" class="ml-3 block text-sm font-bold text-gray-700 cursor-pointer">Count towards budget metrics</label>
                 </div>
                 <div class="flex space-x-3">
                     <button type="button" onclick="closeEditTransactionModal()" class="flex-1 bg-gray-200 text-gray-800 py-2 rounded-lg font-medium hover:bg-gray-300 transition-colors">Cancel</button>

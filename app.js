@@ -103,6 +103,9 @@ function generateUUID() {
 // ==========================================
 
 let budgetData = { total: 0, categories: [], transactions: [] };
+let currentViewDate = new Date();
+let viewMonth = currentViewDate.getMonth();
+let viewYear = currentViewDate.getFullYear();
 
 async function loadBudgetData() {
     try {
@@ -125,6 +128,14 @@ async function loadBudgetData() {
     }
 }
 
+function changeBudgetMonth(delta) {
+    currentViewDate.setMonth(currentViewDate.getMonth() + delta);
+    viewMonth = currentViewDate.getMonth();
+    viewYear = currentViewDate.getFullYear();
+    renderBudgetDashboard();
+    renderAllTransactions();
+}
+
 // --- HIERARCHY / TRACKING HELPERS ---
 
 function isCategoryTracked(catId) {
@@ -142,7 +153,8 @@ function getCategorySpentRecursive(catId, transactions) {
     let cat = budgetData.categories.find(c => c.id === catId);
     if (cat && cat.tracked === false) return 0; // Exclude entire untracked branch
     
-    let spent = transactions.filter(t => t.categoryId === catId).reduce((sum, t) => sum + parseFloat(t.amount), 0);
+    // Only sum transactions that are both in this category and are NOT explicitly untracked
+    let spent = transactions.filter(t => t.categoryId === catId && t.tracked !== false).reduce((sum, t) => sum + parseFloat(t.amount), 0);
     const children = budgetData.categories.filter(c => c.parentId === catId);
     children.forEach(child => { spent += getCategorySpentRecursive(child.id, transactions); });
     return spent;
@@ -179,18 +191,17 @@ function getCategoryAndChildrenIds(catId) {
 
 // --- DASHBOARD ---
 function renderBudgetDashboard() {
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
-    
+    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    document.getElementById('budget-month-display').textContent = `${monthNames[viewMonth]} ${viewYear}`;
+
     const monthlyTrans = budgetData.transactions.filter(t => {
         const [y, m, d] = t.date.split('-');
         const localDate = new Date(y, m - 1, d);
-        return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear;
+        return localDate.getMonth() === viewMonth && localDate.getFullYear() === viewYear;
     });
 
-    // Calculate spent ONLY for tracked categories
-    const trackedMonthlyTrans = monthlyTrans.filter(t => isCategoryTracked(t.categoryId));
+    // Calculate spent ONLY for tracked categories AND tracked transactions
+    const trackedMonthlyTrans = monthlyTrans.filter(t => isCategoryTracked(t.categoryId) && t.tracked !== false);
     const totalSpent = trackedMonthlyTrans.reduce((sum, t) => sum + parseFloat(t.amount), 0);
 
     // Subtract untracked category allocations from the global visible budget
@@ -209,15 +220,25 @@ function renderBudgetDashboard() {
     const remaining = displayBudgetTotal - totalSpent;
 
     // "On Track" Math & Days Left Math
-    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    const currentDay = now.getDate();
-    const percentTimePassed = currentDay / daysInMonth;
-    const percentSpent = displayBudgetTotal > 0 ? (totalSpent / displayBudgetTotal) : 0;
-    
-    const daysLeft = daysInMonth - currentDay;
-    const daysLeftText = daysLeft === 0 ? "Last day of the month!" : `⏳ ${daysLeft} days left in the month`;
-    document.getElementById('dash-days-left').textContent = daysLeftText;
+    const now = new Date();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    let percentTimePassed = 1;
 
+    const daysLeftEl = document.getElementById('dash-days-left');
+    if (viewYear === now.getFullYear() && viewMonth === now.getMonth()) {
+        const currentDay = now.getDate();
+        percentTimePassed = currentDay / daysInMonth;
+        const daysLeft = daysInMonth - currentDay;
+        daysLeftEl.textContent = daysLeft === 0 ? "Last day of the month!" : `⏳ ${daysLeft} days left in the month`;
+    } else if (new Date(viewYear, viewMonth) < new Date(now.getFullYear(), now.getMonth())) {
+        daysLeftEl.textContent = "Past Month";
+        percentTimePassed = 1;
+    } else {
+        daysLeftEl.textContent = "Future Month";
+        percentTimePassed = 0;
+    }
+
+    const percentSpent = displayBudgetTotal > 0 ? (totalSpent / displayBudgetTotal) : 0;
     const statusEl = document.getElementById('dash-status');
     if (displayBudgetTotal === 0) {
         statusEl.textContent = "⚠️ Budget Not Set";
@@ -237,8 +258,8 @@ function renderBudgetDashboard() {
     remEl.textContent = remaining < 0 ? `-$${Math.abs(remaining).toFixed(2)}` : `$${remaining.toFixed(2)}`;
     remEl.className = remaining < 0 ? 'text-lg sm:text-xl font-black text-red-600' : 'text-lg sm:text-xl font-black text-blue-600';
 
-    renderCategoryBreakdown(trackedMonthlyTrans, percentTimePassed);
-    renderRecentTransactions(trackedMonthlyTrans);
+    renderCategoryBreakdown(monthlyTrans, percentTimePassed);
+    renderRecentTransactions(monthlyTrans);
 }
 
 function renderCategoryBreakdown(monthlyTrans, pctTimePassed) {
@@ -311,18 +332,16 @@ function viewCategoryTransactions(catId) {
     const cat = budgetData.categories.find(c => c.id === catId);
     if (!cat) return;
 
-    document.getElementById('cat-trans-title').textContent = `${cat.name} (Current Month)`;
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    document.getElementById('cat-trans-title').textContent = `${cat.name} (${monthNames[viewMonth]} ${viewYear})`;
 
-    // Include child categories recursively so the sum matches the "Spent" column in the dashboard
+    // Include child categories recursively
     const allCatIds = getCategoryAndChildrenIds(catId);
 
     const monthlyTrans = budgetData.transactions.filter(t => {
         const [y, m, d] = t.date.split('-');
         const localDate = new Date(y, m - 1, d);
-        return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear && allCatIds.includes(t.categoryId);
+        return localDate.getMonth() === viewMonth && localDate.getFullYear() === viewYear && allCatIds.includes(t.categoryId);
     });
 
     const container = document.getElementById('cat-trans-list');
@@ -336,10 +355,12 @@ function viewCategoryTransactions(catId) {
             const cName = c ? c.name : 'Unknown';
             const [y, m, d] = t.date.split('-');
             const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+            const untrackedTag = t.tracked !== false ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
+
             html += `
             <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
                 <div class="flex-1 overflow-hidden pr-2">
-                    <p class="font-bold text-gray-800 text-sm truncate flex items-center">${cName} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
+                    <p class="font-bold text-gray-800 text-sm truncate flex items-center">${cName} ${untrackedTag} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
                     ${t.note ? `<p class="text-xs text-gray-500 truncate mt-0.5">${t.note}</p>` : ''}
                 </div>
                 <span class="font-bold text-gray-900 shrink-0">$${parseFloat(t.amount).toFixed(2)}</span>
@@ -372,11 +393,12 @@ function renderRecentTransactions(monthlyTrans) {
         const catName = cat ? cat.name : 'Unknown';
         const [y, m, d] = t.date.split('-');
         const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+        const untrackedTag = (isCategoryTracked(t.categoryId) && t.tracked !== false) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
         
         html += `
         <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
             <div class="flex-1 overflow-hidden pr-2">
-                <p class="font-bold text-gray-800 text-sm truncate">${catName} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
+                <p class="font-bold text-gray-800 text-sm truncate">${catName} ${untrackedTag} <span class="text-gray-400 font-normal ml-2 text-xs">${dateStr}</span></p>
                 ${t.note ? `<p class="text-xs text-gray-500 truncate mt-0.5">${t.note}</p>` : ''}
             </div>
             <div class="flex items-center gap-3">
@@ -389,16 +411,16 @@ function renderRecentTransactions(monthlyTrans) {
 }
 
 function renderAllTransactions() {
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    document.getElementById('all-trans-title').textContent = `Transactions for ${monthNames[viewMonth]} ${viewYear}`;
+
     const searchQuery = document.getElementById('trans-search')?.value.toLowerCase() || '';
     
-    // Fetch ALL transactions including untracked for management UI
+    // Fetch ALL transactions for the currently viewed month including untracked for management UI
     let monthlyTrans = budgetData.transactions.filter(t => {
         const [y, m, d] = t.date.split('-');
         const localDate = new Date(y, m - 1, d);
-        return localDate.getMonth() === currentMonth && localDate.getFullYear() === currentYear;
+        return localDate.getMonth() === viewMonth && localDate.getFullYear() === viewYear;
     });
 
     // Filter by search query if text exists
@@ -428,7 +450,7 @@ function renderAllTransactions() {
         const catName = cat ? cat.name : 'Unknown';
         const [y, m, d] = t.date.split('-');
         const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {month:'short', day:'numeric'});
-        const untrackedTag = isCategoryTracked(t.categoryId) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
+        const untrackedTag = (isCategoryTracked(t.categoryId) && t.tracked !== false) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
         
         html += `
         <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
@@ -500,7 +522,7 @@ function renderHistoryTransactions() {
         const catName = cat ? cat.name : 'Unknown';
         const [y, m, d] = t.date.split('-');
         const dateStr = new Date(y, m - 1, d).toLocaleDateString(undefined, {year: 'numeric', month:'short', day:'numeric'});
-        const untrackedTag = isCategoryTracked(t.categoryId) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
+        const untrackedTag = (isCategoryTracked(t.categoryId) && t.tracked !== false) ? '' : '<span title="Not tracked in metrics" class="text-[12px] ml-1">🙈</span>';
         
         html += `
         <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 flex justify-between items-center shadow-sm">
@@ -545,17 +567,19 @@ async function handleAddTransaction(e) {
     const date = document.getElementById('b-trans-date').value;
     const catId = document.getElementById('b-trans-category').value;
     const note = document.getElementById('b-trans-note').value;
+    const tracked = document.getElementById('b-trans-tracked').checked;
 
     if(!catId) { showToast("Please select or create a category.", true); return; }
 
     const res = await fetch('api.php?api=budget_add_transaction', {
         method: 'POST',
-        body: JSON.stringify({ id: generateUUID(), amount, date, categoryId: catId, note })
+        body: JSON.stringify({ id: generateUUID(), amount, date, categoryId: catId, note, tracked })
     });
     if ((await res.json()).success) {
         showToast("Transaction saved successfully!");
         document.getElementById('b-trans-amount').value = '';
         document.getElementById('b-trans-note').value = '';
+        document.getElementById('b-trans-tracked').checked = true; // reset to default
         loadBudgetData(); // Refresh state
     }
 }
@@ -568,6 +592,7 @@ function openEditBudgetTrans(id) {
     document.getElementById('edit-trans-amount').value = t.amount;
     document.getElementById('edit-trans-date').value = t.date;
     document.getElementById('edit-trans-note').value = t.note || '';
+    document.getElementById('edit-trans-tracked').checked = t.tracked !== false; // defaults true
     
     // Setup Categories
     const tree = buildCategoryTree(budgetData.categories);
@@ -592,9 +617,10 @@ async function handleUpdateTransaction(e) {
     const date = document.getElementById('edit-trans-date').value;
     const categoryId = document.getElementById('edit-trans-category').value;
     const note = document.getElementById('edit-trans-note').value;
+    const tracked = document.getElementById('edit-trans-tracked').checked;
 
     const res = await fetch('api.php?api=budget_edit_transaction', {
-        method: 'POST', body: JSON.stringify({ id, amount, date, categoryId, note })
+        method: 'POST', body: JSON.stringify({ id, amount, date, categoryId, note, tracked })
     });
     if ((await res.json()).success) {
         showToast("Transaction updated!");

@@ -195,7 +195,8 @@ if (isset($_GET['api'])) {
             'amount' => (float)$input['amount'],
             'date' => $input['date'],
             'categoryId' => $input['categoryId'],
-            'note' => trim($input['note'] ?? '')
+            'note' => trim($input['note'] ?? ''),
+            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);
@@ -214,6 +215,7 @@ if (isset($_GET['api'])) {
                 $t['date'] = $input['date'];
                 $t['categoryId'] = $input['categoryId'];
                 $t['note'] = trim($input['note'] ?? '');
+                $t['tracked'] = isset($input['tracked']) ? (bool)$input['tracked'] : true;
                 break;
             }
         }
