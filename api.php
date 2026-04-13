@@ -40,12 +40,10 @@ if (isset($_GET['manifest'])) {
 if (isset($_GET['sw'])) {
     header('Content-Type: application/javascript');
     echo "
-    const CACHE_NAME = 'fintracker-cache-v2';
+    const CACHE_NAME = 'fintracker-cache-v4';
     const ASSETS = [
         './',
         './index.php',
-        './app.js',
-        './styles.css',
         'https://cdn.tailwindcss.com',
         'https://unpkg.com/html5-qrcode',
         'https://cdn.jsdelivr.net/npm/chart.js'
@@ -77,7 +75,7 @@ if (isset($_GET['sw'])) {
 function readData() {
     global $dataFile;
     if (!file_exists($dataFile)) {
-        return ['items' => [], 'budget' => ['total' => 0, 'categories' => [], 'transactions' => []]];
+        return ['items' => [], 'budget' => ['total' => 0, 'categories' => [], 'transactions' => [], 'static_expenses' => []]];
     }
     $json = file_get_contents($dataFile);
     $data = json_decode($json, true);
@@ -85,7 +83,9 @@ function readData() {
     
     // Ensure both core modules exist so we never hit errors
     if (!isset($data['items'])) $data['items'] = [];
-    if (!isset($data['budget'])) $data['budget'] = ['total' => 0, 'categories' => [], 'transactions' => []];
+    if (!isset($data['budget'])) $data['budget'] = ['total' => 0, 'categories' => [], 'transactions' => [], 'static_expenses' => [], 'spillovers' => []];
+    if (!isset($data['budget']['static_expenses'])) $data['budget']['static_expenses'] = [];
+    if (!isset($data['budget']['spillovers'])) $data['budget']['spillovers'] = [];
     
     return $data;
 }
@@ -108,6 +108,48 @@ if (isset($_GET['api'])) {
     // ==========================================
 
     if ($action === 'budget_get') {
+        // Process Static Expenses before returning data
+        $today = new DateTime();
+        $todayStr = $today->format('Y-m-d');
+        $changed = false;
+
+        foreach ($data['budget']['static_expenses'] as &$se) {
+            $lastProcessed = $se['lastProcessed'] ?? null;
+            // If newly created, set lastProcessed to today to begin tracking forward
+            if (!$lastProcessed) {
+                $se['lastProcessed'] = $todayStr;
+                $changed = true;
+                continue;
+            }
+
+            $lastDate = new DateTime($lastProcessed);
+            $currDate = clone $lastDate;
+            $currDate->modify('+1 day');
+
+            // Generate transactions for missed dates up to today
+            while ($currDate <= $today) {
+                // Determine target day (cap at month end to handle 31st on shorter months)
+                $targetDay = min((int)$se['dayOfMonth'], (int)$currDate->format('t'));
+                
+                if ((int)$currDate->format('d') === $targetDay) {
+                    $data['budget']['transactions'][] = [
+                        'id' => uniqid('st_'),
+                        'amount' => (float)$se['amount'],
+                        'date' => $currDate->format('Y-m-d'),
+                        'categoryId' => $se['categoryId'],
+                        'note' => trim($se['name'] . ' (Auto)'),
+                        'tracked' => isset($se['tracked']) ? (bool)$se['tracked'] : true
+                    ];
+                    $se['lastProcessed'] = $currDate->format('Y-m-d');
+                    $changed = true;
+                }
+                $currDate->modify('+1 day');
+            }
+        }
+        unset($se); // break reference
+
+        if ($changed) saveData($data);
+
         echo json_encode(['success' => true, 'budget' => $data['budget']]);
         exit;
     }
@@ -130,7 +172,9 @@ if (isset($_GET['api'])) {
             'name' => trim($input['name']),
             'parentId' => !empty($input['parentId']) ? $input['parentId'] : null,
             'allocated' => (float)($input['allocated'] ?? 0),
-            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true
+            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true,
+            'rollover' => isset($input['rollover']) ? (bool)$input['rollover'] : false,
+            'startDate' => $input['startDate'] ?? date('Y-m')
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);
@@ -150,10 +194,11 @@ if (isset($_GET['api'])) {
                 $cat['parentId'] = !empty($input['parentId']) ? $input['parentId'] : null;
                 $cat['allocated'] = (float)($input['allocated'] ?? 0);
                 $cat['tracked'] = isset($input['tracked']) ? (bool)$input['tracked'] : true;
+                $cat['rollover'] = isset($input['rollover']) ? (bool)$input['rollover'] : false;
                 break;
             }
         }
-        unset($cat); // break reference
+        unset($cat);
         
         if (saveData($data)) {
             echo json_encode(['success' => true]);
@@ -238,6 +283,80 @@ if (isset($_GET['api'])) {
             echo json_encode(['success' => true]);
         } else {
             echo json_encode(['success' => false, 'message' => 'Failed to delete transaction.']);
+        }
+        exit;
+    }
+
+    if ($action === 'budget_save_spillover' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $monthKey = $input['monthKey'] ?? '';
+        if ($monthKey) {
+            $data['budget']['spillovers'][$monthKey] = [
+                'amounts' => $input['amounts'] ?? []
+            ];
+            if (saveData($data)) {
+                echo json_encode(['success' => true]);
+            } else {
+                echo json_encode(['success' => false, 'message' => 'Failed to save spillover data.']);
+            }
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Invalid month key.']);
+        }
+        exit;
+    }
+
+    // Static Expenses Endpoints
+    if ($action === 'budget_add_static' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $data['budget']['static_expenses'][] = [
+            'id' => $input['id'],
+            'name' => trim($input['name']),
+            'amount' => (float)$input['amount'],
+            'categoryId' => $input['categoryId'],
+            'dayOfMonth' => (int)$input['dayOfMonth'],
+            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true,
+            'lastProcessed' => date('Y-m-d') // Start tracking from today
+        ];
+        if (saveData($data)) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to save static expense.']);
+        }
+        exit;
+    }
+
+    if ($action === 'budget_edit_static' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $id = $input['id'] ?? '';
+        foreach ($data['budget']['static_expenses'] as &$se) {
+            if ($se['id'] === $id) {
+                $se['name'] = trim($input['name']);
+                $se['amount'] = (float)$input['amount'];
+                $se['categoryId'] = $input['categoryId'];
+                $se['dayOfMonth'] = (int)$input['dayOfMonth'];
+                $se['tracked'] = isset($input['tracked']) ? (bool)$input['tracked'] : true;
+                break;
+            }
+        }
+        unset($se);
+        if (saveData($data)) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to edit static expense.']);
+        }
+        exit;
+    }
+
+    if ($action === 'budget_del_static' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        $id = $input['id'] ?? '';
+        $data['budget']['static_expenses'] = array_values(array_filter($data['budget']['static_expenses'], function($se) use ($id) {
+            return $se['id'] !== $id;
+        }));
+        if (saveData($data)) {
+            echo json_encode(['success' => true]);
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Failed to delete static expense.']);
         }
         exit;
     }
