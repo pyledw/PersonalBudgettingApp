@@ -108,47 +108,68 @@ if (isset($_GET['api'])) {
     // ==========================================
 
     if ($action === 'budget_get') {
-        // Process Static Expenses before returning data
+        // Bulletproof Static Expense Processor
         $todayDt = new DateTime();
+        $todayDt->setTime(0, 0, 0);
         $changed = false;
 
         foreach ($data['budget']['static_expenses'] as &$se) {
-            // Establish the start date for this recurring expense
-            $startDateStr = !empty($se['startDate']) ? $se['startDate'] : date('Y-m-d');
+            $startDateStr = !empty($se['startDate']) ? $se['startDate'] : date('Y-m-01');
             $startDt = new DateTime($startDateStr);
-            
-            // Establish where we left off (if anywhere)
-            $lastProcessedStr = $se['lastProcessed'] ?? null;
-            if ($lastProcessedStr) {
-                $processDt = new DateTime($lastProcessedStr);
-                $processDt->modify('+1 day'); // Start evaluating from the day after it was last processed
-            } else {
-                $processDt = clone $startDt; // Start evaluating from the start date
-            }
+            $startDt->setTime(0, 0, 0);
 
-            // Ensure we never evaluate dates before the specified start date
-            if ($processDt < $startDt) {
-                $processDt = clone $startDt;
-            }
+            // Loop month-by-month starting from the Start Date's month to Today's month
+            $currMonthDt = clone $startDt;
+            $currMonthDt->modify('first day of this month');
 
-            // Iterate day-by-day up to today to see if any instances need generating
-            while ($processDt <= $todayDt) {
-                // Determine target day (cap at month end to handle 31st on shorter months like Feb)
-                $targetDay = min((int)$se['dayOfMonth'], (int)$processDt->format('t'));
+            $todayMonthDt = clone $todayDt;
+            $todayMonthDt->modify('first day of this month');
+
+            while ($currMonthDt <= $todayMonthDt) {
+                $year = (int)$currMonthDt->format('Y');
+                $month = (int)$currMonthDt->format('m');
+                $daysInMonth = (int)$currMonthDt->format('t');
                 
-                if ((int)$processDt->format('d') === $targetDay) {
-                    $data['budget']['transactions'][] = [
-                        'id' => uniqid('st_'),
-                        'amount' => (float)$se['amount'],
-                        'date' => $processDt->format('Y-m-d'),
-                        'categoryId' => $se['categoryId'],
-                        'note' => trim($se['name'] . ' (Auto)'),
-                        'tracked' => isset($se['tracked']) ? (bool)$se['tracked'] : true
-                    ];
-                    $se['lastProcessed'] = $processDt->format('Y-m-d');
-                    $changed = true;
+                // If they pick the 31st, but it's Feb/April, cap it safely at month's end (28/29)
+                $targetDay = min((int)$se['dayOfMonth'], $daysInMonth);
+                
+                $targetDateStr = sprintf('%04d-%02d-%02d', $year, $month, $targetDay);
+                $targetDt = new DateTime($targetDateStr);
+                $targetDt->setTime(0, 0, 0);
+
+                // Ensure the exact target date falls strictly on or after the Start Date, and <= Today
+                if ($targetDt >= $startDt && $targetDt <= $todayDt) {
+                    
+                    // Prevent Duplicates: Check if we have already generated a transaction for this exact date
+                    $exists = false;
+                    foreach ($data['budget']['transactions'] as $t) {
+                        if ($t['date'] === $targetDateStr && $t['categoryId'] === $se['categoryId']) {
+                            // Check explicit ID map or fall back to note+amount for legacy items
+                            if ((isset($t['staticExpenseId']) && $t['staticExpenseId'] === $se['id']) || 
+                                (strpos($t['note'] ?? '', '(Auto)') !== false && (float)$t['amount'] === (float)$se['amount'])) {
+                                $exists = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    // If missing, generate it!
+                    if (!$exists) {
+                        $data['budget']['transactions'][] = [
+                            'id' => uniqid('st_'),
+                            'amount' => (float)$se['amount'],
+                            'date' => $targetDateStr,
+                            'categoryId' => $se['categoryId'],
+                            'note' => trim($se['name'] . ' (Auto)'),
+                            'tracked' => isset($se['tracked']) ? (bool)$se['tracked'] : true,
+                            'staticExpenseId' => $se['id'] // Invisible tag to prevent future dupes
+                        ];
+                        $changed = true;
+                    }
                 }
-                $processDt->modify('+1 day');
+                
+                // Move check to the next month
+                $currMonthDt->modify('+1 month');
             }
         }
         unset($se); // break reference
@@ -322,8 +343,7 @@ if (isset($_GET['api'])) {
             'categoryId' => $input['categoryId'],
             'dayOfMonth' => (int)$input['dayOfMonth'],
             'startDate' => $startDate,
-            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true,
-            'lastProcessed' => null // Will be evaluated correctly on the first budget_get run
+            'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);

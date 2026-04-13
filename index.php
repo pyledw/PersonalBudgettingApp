@@ -545,6 +545,7 @@
                     <div>
                         <label class="block text-sm font-medium text-gray-600 mb-1">Start Date</label>
                         <input type="date" id="static-start" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none" title="When to start logging">
+                        <p class="text-[10px] text-gray-500 mt-1">Past dates will auto-fill missed logs.</p>
                     </div>
                 </div>
                 <div class="mb-6 flex items-center bg-gray-50 p-3 rounded-lg border border-gray-200">
