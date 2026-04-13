@@ -267,7 +267,6 @@
         <!-- GROCERY APP MODULE (Legacy) -->
         <!-- ========================================== -->
         <div id="app-grocery" class="hidden">
-            <!-- (Grocery code omitted for brevity but intact in real structure) -->
             <section id="sec-g-record" class="bg-white p-6 rounded-b-lg rounded-t-none shadow-md no-print hidden">
                 <h2 class="text-2xl font-semibold mb-4 text-gray-700">Record a Grocery Purchase</h2>
                 <form id="record-form" onsubmit="handleRecord(event)">
@@ -579,7 +578,6 @@
 
     <!-- Grocery Modals & Toast -->
     <div id="edit-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex flex-col items-center justify-center p-4 z-50 no-print">
-        <!-- Inside contents omitted for brevity (unchanged grocery modal structure) -->
         <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 flex flex-col max-h-[90vh]">
             <div class="flex justify-between items-center mb-4">
                 <h3 class="text-xl font-bold">Manage Grocery Product</h3>
@@ -1630,11 +1628,300 @@
         }
 
         // ==========================================
-        // GROCERY MODULE LOGIC (Legacy)
+        // GROCERY MODULE LOGIC
         // ==========================================
-        // Grocery module code intact as in the original app layout.
-        // Handlers: handleRecord, handleSearch, startScanner, etc. omitted in this comment block 
-        // to save space, but are fully incorporated conceptually for brevity mapping
+
+        let html5QrCode = null;
+        let currentScanTarget = '';
+
+        function startScanner(targetId) {
+            currentScanTarget = targetId;
+            document.getElementById('scanner-modal').classList.remove('hidden');
+            if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+            
+            html5QrCode.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 250, height: 150 }, aspectRatio: 1.0 },
+                (decodedText) => {
+                    stopScanner();
+                    document.getElementById(currentScanTarget).value = decodedText;
+                    if (currentScanTarget === 'rec-barcode') processRecordBarcode(decodedText);
+                    else if (currentScanTarget === 'look-barcode') processLookupBarcode(decodedText);
+                },
+                () => {} // ignore stream errors
+            ).catch((err) => {
+                alert("Could not start camera. Ensure you have granted camera permissions.");
+                stopScanner();
+            });
+        }
+
+        function stopScanner() {
+            document.getElementById('scanner-modal').classList.add('hidden');
+            if (html5QrCode && html5QrCode.isScanning) html5QrCode.stop().catch(()=>{});
+        }
+
+        async function processRecordBarcode(barcode) {
+            if(!barcode) return;
+            const res = await fetch(`api.php?api=lookup&barcode=${encodeURIComponent(barcode)}`);
+            const data = await res.json();
+            const ozInput = document.getElementById('rec-oz');
+
+            if(data.success) {
+                document.getElementById('rec-name').value = data.item.name || '';
+                ozInput.value = data.item.oz || '';
+                ozInput.setAttribute('readonly', true);
+                ozInput.classList.add('bg-gray-100', 'text-gray-500');
+            } else {
+                ozInput.removeAttribute('readonly');
+                ozInput.classList.remove('bg-gray-100', 'text-gray-500');
+            }
+            if(document.getElementById('rec-name').value) document.getElementById('rec-price').focus();
+            else document.getElementById('rec-name').focus();
+        }
+
+        document.getElementById('rec-barcode').addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); processRecordBarcode(e.target.value.trim()); }
+        });
+
+        document.getElementById('rec-barcode').addEventListener('input', () => {
+            const ozInput = document.getElementById('rec-oz');
+            ozInput.removeAttribute('readonly');
+            ozInput.classList.remove('bg-gray-100', 'text-gray-500');
+            ozInput.value = '';
+            document.getElementById('rec-name').value = '';
+        });
+
+        async function handleRecord(e) {
+            e.preventDefault();
+            const form = document.getElementById('record-form');
+            if (!form.checkValidity()) { form.reportValidity(); return; }
+
+            let finalPrice = parseFloat(document.getElementById('rec-price').value);
+            const isBogo = document.getElementById('rec-bogo').checked;
+            if (isBogo) finalPrice = Math.round((finalPrice / 2) * 100) / 100;
+
+            const payload = {
+                barcode: document.getElementById('rec-barcode').value,
+                name: document.getElementById('rec-name').value,
+                oz: document.getElementById('rec-oz').value,
+                price: finalPrice
+            };
+
+            const res = await fetch('api.php?api=record', { method: 'POST', body: JSON.stringify(payload) });
+            const data = await res.json();
+            if (data.success) {
+                showToast(isBogo ? 'BOGO half-price recorded successfully!' : 'Grocery recorded successfully!');
+                document.getElementById('rec-barcode').value = '';
+                document.getElementById('rec-name').value = '';
+                document.getElementById('rec-oz').value = '';
+                document.getElementById('rec-price').value = '';
+                document.getElementById('rec-bogo').checked = false;
+                const ozInput = document.getElementById('rec-oz');
+                ozInput.removeAttribute('readonly');
+                ozInput.classList.remove('bg-gray-100', 'text-gray-500');
+            } else { showToast(data.message, true); }
+        }
+
+        async function processLookupBarcode(barcode) {
+            if(!barcode) return;
+            const res = await fetch(`api.php?api=lookup&barcode=${encodeURIComponent(barcode)}`);
+            const data = await res.json();
+            const resultsDiv = document.getElementById('look-results');
+            const notFoundDiv = document.getElementById('look-notfound');
+
+            if (data.success) {
+                resultsDiv.classList.remove('hidden');
+                notFoundDiv.classList.add('hidden');
+                document.getElementById('look-res-name').textContent = data.item.name;
+                document.getElementById('look-res-bcode').textContent = barcode;
+
+                if (data.item.oz) {
+                    document.getElementById('look-res-oz').textContent = data.item.oz;
+                    document.getElementById('look-res-oz-wrap').classList.remove('hidden');
+                } else { document.getElementById('look-res-oz-wrap').classList.add('hidden'); }
+
+                const tbody = document.getElementById('look-res-history');
+                tbody.innerHTML = '';
+                data.item.history.forEach(hist => {
+                    const d = new Date(hist.date);
+                    const dateStr = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                    tbody.innerHTML += `<tr><td class="px-4 py-3 text-sm text-gray-700">${dateStr}</td><td class="px-4 py-3 text-sm text-gray-900 text-right font-medium">$${parseFloat(hist.price).toFixed(2)}</td></tr>`;
+                });
+                document.getElementById('look-barcode').value = '';
+            } else {
+                resultsDiv.classList.add('hidden');
+                notFoundDiv.classList.remove('hidden');
+            }
+        }
+
+        document.getElementById('look-barcode').addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); processLookupBarcode(e.target.value.trim()); }
+        });
+
+        let searchTimeout = null;
+        function handleSearch() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(async () => {
+                const query = document.getElementById('search-query').value.trim();
+                const res = await fetch(`api.php?api=search&query=${encodeURIComponent(query)}`);
+                const data = await res.json();
+                const container = document.getElementById('search-results');
+                container.innerHTML = '';
+
+                if(data.success && data.results.length > 0) {
+                    data.results.forEach(item => {
+                        const latestPrice = item.history.length > 0 ? parseFloat(item.history[0].price).toFixed(2) : '0.00';
+                        const ozText = item.oz ? ` | Size: ${item.oz} oz` : '';
+                        const div = document.createElement('div');
+                        div.className = 'bg-gray-50 border border-gray-200 p-4 rounded-lg flex justify-between items-center hover:bg-gray-100 cursor-pointer';
+                        div.innerHTML = `<div><h4 class="font-bold text-gray-800">${item.name}</h4><p class="text-xs text-gray-500">Barcode: ${item.barcode}${ozText} | Last Price: $${latestPrice}</p></div><button class="text-blue-600 font-medium px-3 py-1 border border-blue-200 rounded bg-white shadow-sm">Manage</button>`;
+                        div.onclick = () => openGroceryEditModal(item.barcode);
+                        container.appendChild(div);
+                    });
+                } else { container.innerHTML = '<p class="text-gray-500 text-center py-4">No items found.</p>'; }
+            }, 300);
+        }
+
+        let currentItemHistory = [];
+        let priceChartInstance = null;
+
+        async function openGroceryEditModal(barcode) {
+            const res = await fetch(`api.php?api=lookup&barcode=${encodeURIComponent(barcode)}`);
+            const data = await res.json();
+            if(!data.success) { showToast("Item not found.", true); return; }
+
+            document.getElementById('edit-old-barcode').value = barcode;
+            document.getElementById('edit-barcode').value = barcode;
+            document.getElementById('edit-name').value = data.item.name || '';
+            document.getElementById('edit-oz').value = data.item.oz || '';
+            currentItemHistory = data.item.history;
+            document.getElementById('graph-container').classList.add('hidden');
+            
+            const tbody = document.getElementById('edit-history-list');
+            tbody.innerHTML = '';
+            if (data.item.history.length === 0) {
+                 tbody.innerHTML = '<tr><td colspan="3" class="px-4 py-3 text-center text-sm text-gray-500">No price history available.</td></tr>';
+            } else {
+                data.item.history.forEach(hist => {
+                    const d = new Date(hist.date);
+                    const dateStr = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                    tbody.innerHTML += `<tr><td class="px-4 py-2 text-sm text-gray-700">${dateStr}</td><td class="px-4 py-2 text-sm text-gray-900 text-right font-medium">$${parseFloat(hist.price).toFixed(2)}</td><td class="px-4 py-2 text-center"><button type="button" onclick="deleteGroceryPriceRecord('${barcode}', '${hist.date}')" class="text-gray-400 hover:text-red-600">🗑️</button></td></tr>`;
+                });
+            }
+            document.getElementById('edit-modal').classList.remove('hidden');
+        }
+
+        function closeGroceryEditModal() { document.getElementById('edit-modal').classList.add('hidden'); }
+
+        function toggleGroceryGraph() {
+            const container = document.getElementById('graph-container');
+            container.classList.toggle('hidden');
+            if (!container.classList.contains('hidden')) {
+                const ctx = document.getElementById('priceChart').getContext('2d');
+                if (priceChartInstance) priceChartInstance.destroy();
+                const chronologicalHistory = [...currentItemHistory].reverse();
+                const labels = chronologicalHistory.map(h => new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+                const dataPoints = chronologicalHistory.map(h => parseFloat(h.price));
+                priceChartInstance = new Chart(ctx, {
+                    type: 'line',
+                    data: { labels, datasets: [{ label: 'Price ($)', data: dataPoints, borderColor: '#2563eb', backgroundColor: 'rgba(37, 99, 235, 0.1)', borderWidth: 2, fill: true, tension: 0.1 }] },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+                });
+            }
+        }
+
+        async function submitGroceryEdit(e) {
+            e.preventDefault();
+            const payload = {
+                old_barcode: document.getElementById('edit-old-barcode').value,
+                new_barcode: document.getElementById('edit-barcode').value,
+                new_name: document.getElementById('edit-name').value,
+                new_oz: document.getElementById('edit-oz').value
+            };
+            const res = await fetch('api.php?api=update', { method: 'POST', body: JSON.stringify(payload) });
+            if ((await res.json()).success) {
+                showToast('Item updated successfully!');
+                closeGroceryEditModal();
+                handleSearch();
+            } else { showToast("Update failed", true); }
+        }
+
+        async function deleteEntireGroceryItem() {
+            if(!confirm("Permanently delete this product and history?")) return;
+            const barcode = document.getElementById('edit-old-barcode').value;
+            const res = await fetch('api.php?api=delete_item', { method: 'POST', body: JSON.stringify({ barcode }) });
+            if ((await res.json()).success) {
+                showToast('Product deleted.');
+                closeGroceryEditModal();
+                handleSearch();
+            }
+        }
+
+        async function deleteGroceryPriceRecord(barcode, date) {
+            if(!confirm("Remove this specific price from history?")) return;
+            const res = await fetch('api.php?api=delete_price', { method: 'POST', body: JSON.stringify({ barcode, date }) });
+            if ((await res.json()).success) {
+                showToast('Price record removed.');
+                openGroceryEditModal(barcode);
+            }
+        }
+
+        // --- Grocery Receipt Logic ---
+        function initReceiptDates() {
+            const now = new Date();
+            const formatDT = d => { const pad = n => n.toString().padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+            document.getElementById('recp-start').value = formatDT(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0));
+            document.getElementById('recp-end').value = formatDT(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59));
+        }
+
+        let currentReceiptSubtotal = 0;
+        async function generateReceipt() {
+            const startRaw = document.getElementById('recp-start').value;
+            const endRaw = document.getElementById('recp-end').value;
+            if (!startRaw || !endRaw) { showToast("Select both dates.", true); return; }
+
+            const startStr = startRaw.replace('T', ' ') + ':00';
+            const endStr = endRaw.replace('T', ' ') + ':59';
+
+            const res = await fetch(`api.php?api=receipt&start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`);
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('receipt-results').classList.remove('hidden');
+                const fmt = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+                document.getElementById('receipt-date-range').textContent = `${new Date(startRaw).toLocaleString(undefined, fmt)} - ${new Date(endRaw).toLocaleString(undefined, fmt)}`;
+
+                const container = document.getElementById('receipt-items');
+                container.innerHTML = '';
+                currentReceiptSubtotal = 0;
+
+                if (data.results.length === 0) container.innerHTML = '<div class="text-center text-gray-500 py-4 italic">No items recorded in this timeframe.</div>';
+                else {
+                    data.results.forEach(item => {
+                        currentReceiptSubtotal += parseFloat(item.price);
+                        container.innerHTML += `<div class="flex justify-between items-start"><div class="pr-2"><div class="font-bold text-gray-800">${item.name}</div><div class="text-[10px] text-gray-500">${item.barcode}</div></div><div class="whitespace-nowrap font-medium text-gray-900">$${parseFloat(item.price).toFixed(2)}</div></div>`;
+                    });
+                }
+                document.getElementById('receipt-subtotal').textContent = `$${currentReceiptSubtotal.toFixed(2)}`;
+                document.getElementById('receipt-tax-rate').value = '';
+                document.getElementById('receipt-tax').value = '0.00';
+                calculateReceiptTotal();
+            } else { showToast(data.message, true); }
+        }
+
+        function calculateTaxFromRate() {
+            const rate = parseFloat(document.getElementById('receipt-tax-rate').value);
+            document.getElementById('receipt-tax').value = (!isNaN(rate) && rate >= 0) ? (currentReceiptSubtotal * (rate / 100)).toFixed(2) : '0.00';
+            calculateReceiptTotal();
+        }
+
+        function handleManualTax() {
+            document.getElementById('receipt-tax-rate').value = '';
+            calculateReceiptTotal();
+        }
+
+        function calculateReceiptTotal() {
+            document.getElementById('receipt-total').textContent = `$${(currentReceiptSubtotal + (parseFloat(document.getElementById('receipt-tax').value) || 0)).toFixed(2)}`;
+        }
     </script>
 </body>
 </html>
