@@ -17,32 +17,9 @@
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     
-    <style>
-        /* Hide number input spinners */
-        input[type="number"]::-webkit-inner-spin-button,
-        input[type="number"]::-webkit-outer-spin-button { 
-            -webkit-appearance: none; 
-            margin: 0; 
-        }
-
-        input[type="number"] { 
-            -moz-appearance: textfield; 
-        }
-
-        /* Print Styles */
-        @media print {
-            body * { visibility: hidden; }
-            #receipt-printable, #receipt-printable * { visibility: visible; }
-            #receipt-printable { 
-                position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 20px; 
-                border: none !important; box-shadow: none !important; 
-            }
-            .no-print { display: none !important; }
-            input#receipt-tax { 
-                border: none !important; outline: none !important; box-shadow: none !important; background: transparent !important; 
-            }
-        }
-    </style>
+    <!-- Link out to new specific files -->
+    <link rel="stylesheet" href="styles.css">
+    
 </head>
 <body class="bg-gray-100 text-gray-800 font-sans antialiased min-h-screen pb-10">
 
@@ -560,9 +537,15 @@
                     <label class="block text-sm font-medium text-gray-600 mb-1">Category</label>
                     <select id="static-category" required class="w-full p-3 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-green-500 outline-none"></select>
                 </div>
-                <div class="mb-4">
-                    <label class="block text-sm font-medium text-gray-600 mb-1">Day of Month (1-31)</label>
-                    <input type="number" id="static-day" min="1" max="31" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none">
+                <div class="grid grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-600 mb-1">Day of Month</label>
+                        <input type="number" id="static-day" min="1" max="31" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none" title="Day of month (1-31)">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-600 mb-1">Start Date</label>
+                        <input type="date" id="static-start" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none" title="When to start logging">
+                    </div>
                 </div>
                 <div class="mb-6 flex items-center bg-gray-50 p-3 rounded-lg border border-gray-200">
                     <input type="checkbox" id="static-tracked" checked class="w-5 h-5 text-green-600 border-gray-300 rounded focus:ring-green-500">
@@ -1554,11 +1537,13 @@
                 const cat = budgetData.categories.find(c => c.id === se.categoryId);
                 const cName = cat ? cat.name : 'Unknown';
                 const trackedStr = se.tracked !== false ? '' : '<span class="text-[10px] ml-1" title="Untracked">🙈</span>';
+                const startStr = se.startDate ? ` | Starts: ${se.startDate}` : '';
+                
                 html += `
                 <div class="bg-gray-50 border border-gray-200 p-4 rounded-lg flex justify-between items-center shadow-sm">
                     <div>
                         <div class="font-bold text-gray-800">${se.name} ${trackedStr}</div>
-                        <div class="text-xs text-gray-500 mt-0.5">Logs on day ${se.dayOfMonth} | Cat: ${cName}</div>
+                        <div class="text-xs text-gray-500 mt-0.5">Logs on day ${se.dayOfMonth}${startStr} | Cat: ${cName}</div>
                     </div>
                     <div class="flex items-center gap-3 shrink-0">
                         <span class="font-bold text-gray-900">$${parseFloat(se.amount).toFixed(2)}</span>
@@ -1576,6 +1561,7 @@
             document.getElementById('static-amount').value = '';
             document.getElementById('static-category').value = '';
             document.getElementById('static-day').value = '1';
+            document.getElementById('static-start').value = new Date().toISOString().split('T')[0];
             document.getElementById('static-tracked').checked = true;
             document.getElementById('static-modal-title').textContent = "New Static Expense";
             document.getElementById('static-expense-modal').classList.remove('hidden');
@@ -1589,6 +1575,7 @@
             document.getElementById('static-amount').value = se.amount;
             document.getElementById('static-category').value = se.categoryId;
             document.getElementById('static-day').value = se.dayOfMonth;
+            document.getElementById('static-start').value = se.startDate || new Date().toISOString().split('T')[0];
             document.getElementById('static-tracked').checked = se.tracked !== false;
             document.getElementById('static-modal-title').textContent = "Edit Static Expense";
             document.getElementById('static-expense-modal').classList.remove('hidden');
@@ -1606,6 +1593,7 @@
                 amount: document.getElementById('static-amount').value,
                 categoryId: document.getElementById('static-category').value,
                 dayOfMonth: document.getElementById('static-day').value,
+                startDate: document.getElementById('static-start').value,
                 tracked: document.getElementById('static-tracked').checked
             };
 

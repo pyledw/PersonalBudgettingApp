@@ -109,43 +109,46 @@ if (isset($_GET['api'])) {
 
     if ($action === 'budget_get') {
         // Process Static Expenses before returning data
-        $today = new DateTime();
-        $todayStr = $today->format('Y-m-d');
+        $todayDt = new DateTime();
         $changed = false;
 
         foreach ($data['budget']['static_expenses'] as &$se) {
-            $lastProcessed = $se['lastProcessed'] ?? null;
+            // Establish the start date for this recurring expense
+            $startDateStr = !empty($se['startDate']) ? $se['startDate'] : date('Y-m-d');
+            $startDt = new DateTime($startDateStr);
             
-            // Set newly created static expenses to the end of last month 
-            // so they evaluate and trigger for the current month!
-            if (!$lastProcessed) {
-                $d = new DateTime();
-                $se['lastProcessed'] = $d->modify('first day of this month')->modify('-1 day')->format('Y-m-d');
-                $changed = true;
+            // Establish where we left off (if anywhere)
+            $lastProcessedStr = $se['lastProcessed'] ?? null;
+            if ($lastProcessedStr) {
+                $processDt = new DateTime($lastProcessedStr);
+                $processDt->modify('+1 day'); // Start evaluating from the day after it was last processed
+            } else {
+                $processDt = clone $startDt; // Start evaluating from the start date
             }
 
-            $lastDate = new DateTime($se['lastProcessed']);
-            $currDate = clone $lastDate;
-            $currDate->modify('+1 day');
+            // Ensure we never evaluate dates before the specified start date
+            if ($processDt < $startDt) {
+                $processDt = clone $startDt;
+            }
 
-            // Generate transactions for missed dates up to today
-            while ($currDate <= $today) {
-                // Determine target day (cap at month end to handle 31st on shorter months)
-                $targetDay = min((int)$se['dayOfMonth'], (int)$currDate->format('t'));
+            // Iterate day-by-day up to today to see if any instances need generating
+            while ($processDt <= $todayDt) {
+                // Determine target day (cap at month end to handle 31st on shorter months like Feb)
+                $targetDay = min((int)$se['dayOfMonth'], (int)$processDt->format('t'));
                 
-                if ((int)$currDate->format('d') === $targetDay) {
+                if ((int)$processDt->format('d') === $targetDay) {
                     $data['budget']['transactions'][] = [
                         'id' => uniqid('st_'),
                         'amount' => (float)$se['amount'],
-                        'date' => $currDate->format('Y-m-d'),
+                        'date' => $processDt->format('Y-m-d'),
                         'categoryId' => $se['categoryId'],
                         'note' => trim($se['name'] . ' (Auto)'),
                         'tracked' => isset($se['tracked']) ? (bool)$se['tracked'] : true
                     ];
-                    $se['lastProcessed'] = $currDate->format('Y-m-d');
+                    $se['lastProcessed'] = $processDt->format('Y-m-d');
                     $changed = true;
                 }
-                $currDate->modify('+1 day');
+                $processDt->modify('+1 day');
             }
         }
         unset($se); // break reference
@@ -310,9 +313,7 @@ if (isset($_GET['api'])) {
     // Static Expenses Endpoints
     if ($action === 'budget_add_static' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $input = json_decode(file_get_contents('php://input'), true);
-        
-        $d = new DateTime();
-        $lastDayPrevMonth = $d->modify('first day of this month')->modify('-1 day')->format('Y-m-d');
+        $startDate = !empty($input['startDate']) ? $input['startDate'] : date('Y-m-d');
 
         $data['budget']['static_expenses'][] = [
             'id' => $input['id'],
@@ -320,8 +321,9 @@ if (isset($_GET['api'])) {
             'amount' => (float)$input['amount'],
             'categoryId' => $input['categoryId'],
             'dayOfMonth' => (int)$input['dayOfMonth'],
+            'startDate' => $startDate,
             'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true,
-            'lastProcessed' => $lastDayPrevMonth // Start tracking from end of PREVIOUS month
+            'lastProcessed' => null // Will be evaluated correctly on the first budget_get run
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);
@@ -340,6 +342,7 @@ if (isset($_GET['api'])) {
                 $se['amount'] = (float)$input['amount'];
                 $se['categoryId'] = $input['categoryId'];
                 $se['dayOfMonth'] = (int)$input['dayOfMonth'];
+                $se['startDate'] = !empty($input['startDate']) ? $input['startDate'] : ($se['startDate'] ?? date('Y-m-d'));
                 $se['tracked'] = isset($input['tracked']) ? (bool)$input['tracked'] : true;
                 break;
             }
