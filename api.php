@@ -75,7 +75,7 @@ if (isset($_GET['sw'])) {
 function readData() {
     global $dataFile;
     if (!file_exists($dataFile)) {
-        return ['items' => [], 'budget' => ['total' => 0, 'categories' => [], 'transactions' => [], 'static_expenses' => []]];
+        return ['items' => [], 'budget' => ['total' => 0, 'categories' => [], 'transactions' => [], 'static_expenses' => [], 'spillovers' => []]];
     }
     $json = file_get_contents($dataFile);
     $data = json_decode($json, true);
@@ -115,14 +115,16 @@ if (isset($_GET['api'])) {
 
         foreach ($data['budget']['static_expenses'] as &$se) {
             $lastProcessed = $se['lastProcessed'] ?? null;
-            // If newly created, set lastProcessed to today to begin tracking forward
+            
+            // Set newly created static expenses to the end of last month 
+            // so they evaluate and trigger for the current month!
             if (!$lastProcessed) {
-                $se['lastProcessed'] = $todayStr;
+                $d = new DateTime();
+                $se['lastProcessed'] = $d->modify('first day of this month')->modify('-1 day')->format('Y-m-d');
                 $changed = true;
-                continue;
             }
 
-            $lastDate = new DateTime($lastProcessed);
+            $lastDate = new DateTime($se['lastProcessed']);
             $currDate = clone $lastDate;
             $currDate->modify('+1 day');
 
@@ -308,6 +310,10 @@ if (isset($_GET['api'])) {
     // Static Expenses Endpoints
     if ($action === 'budget_add_static' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $input = json_decode(file_get_contents('php://input'), true);
+        
+        $d = new DateTime();
+        $lastDayPrevMonth = $d->modify('first day of this month')->modify('-1 day')->format('Y-m-d');
+
         $data['budget']['static_expenses'][] = [
             'id' => $input['id'],
             'name' => trim($input['name']),
@@ -315,7 +321,7 @@ if (isset($_GET['api'])) {
             'categoryId' => $input['categoryId'],
             'dayOfMonth' => (int)$input['dayOfMonth'],
             'tracked' => isset($input['tracked']) ? (bool)$input['tracked'] : true,
-            'lastProcessed' => date('Y-m-d') // Start tracking from today
+            'lastProcessed' => $lastDayPrevMonth // Start tracking from end of PREVIOUS month
         ];
         if (saveData($data)) {
             echo json_encode(['success' => true]);
